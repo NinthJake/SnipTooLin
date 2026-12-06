@@ -324,3 +324,7 @@ a real capture would.
 - `share/` — desktop entry and icon.
 - `testdata/` — fixtures, scripted ops and the headless tool checks.
 - `tests/` — the suites above and `run-all.sh`.
+
+## Licence
+
+MIT — see `LICENSE`.
