@@ -30,15 +30,19 @@ bbox() { # <file> <srgb(...)> -> WxH+X+Y of pixels with that colour
 }
 
 layout() { # <file> <image-width> <image-height>; sets SCALE IX IY
-    local geom cw ch cx cy
+    # The image is centred and never enlarged past 1:1, so the canvas is not
+    # necessarily the image extent. Trim the canvas background to find the
+    # image rectangle, then derive the image-to-screen scale from it.
+    local geom cw ch cx cy ref qw qh qx qy
     geom=$(bbox "$1" 'srgb(20,21,24)')
     IFS='x+' read -r cw ch cx cy <<<"$geom"
-    SCALE=$(awk -v cw="$cw" -v ch="$ch" -v iw="$2" -v ih="$3" \
-            'BEGIN { s = cw/iw; if (ch/ih < s) s = ch/ih; printf "%.6f", s }')
-    IX=$(awk -v cx="$cx" -v cw="$cw" -v s="$SCALE" -v iw="$2" \
-         'BEGIN { printf "%d", cx + (cw - iw*s)/2 }')
-    IY=$(awk -v cy="$cy" -v ch="$ch" -v s="$SCALE" -v ih="$3" \
-         'BEGIN { printf "%d", cy + (ch - ih*s)/2 }')
+    magick "$1" -crop "${cw}x${ch}+${cx}+${cy}" +repage \
+           -trim -format '%wx%h%O\n' info: > "$tmp/layout.geom"
+    IFS='x+' read -r qw qh qx qy < "$tmp/layout.geom"
+    SCALE=$(awk -v qw="$qw" -v qh="$qh" -v iw="$2" -v ih="$3" \
+            'BEGIN { s = qw/iw; if (qh/ih < s) s = qh/ih; printf "%.6f", s }')
+    IX=$((cx + qx))
+    IY=$((cy + qy))
 }
 
 sx() { awk -v base="$IX" -v s="$SCALE" -v v="$1" 'BEGIN { printf "%d", base + v*s }'; }

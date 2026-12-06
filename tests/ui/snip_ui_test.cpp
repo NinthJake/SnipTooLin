@@ -8,6 +8,7 @@
 #include "ImageDocument.h"
 #include "OcrController.h"
 #include "Settings.h"
+#include "WindowGeometry.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -326,6 +327,43 @@ int main(int argc, char **argv)
     QTest::qWait(20);
     check(document.renderedImage() == before && !document.canUndo(),
           QStringLiteral("a cancelled shape leaves no pixels and no undo step"));
+
+    // --- window size and title rules (pure functions) ---------------------
+    const QSize output(2560, 1440);
+    const QSize wide = WindowGeometry::windowSizeForImage(QSize(7680, 1440), output);
+    check(wide.width() <= output.width() && wide.height() <= output.height(),
+          QStringLiteral("a 7680x1440 capture fits one 2560x1440 output"));
+    check(wide.width() == output.width(),
+          QStringLiteral("a full-desktop capture uses the available width"));
+    const int wideImageW = wide.width() - WindowGeometry::kStripWidth
+                           - 2 * WindowGeometry::kMargin;
+    const int wideImageH = wide.height() - WindowGeometry::kHeaderHeight
+                           - WindowGeometry::kOptionsHeight
+                           - 2 * WindowGeometry::kMargin;
+    check(qAbs(wideImageW * 1440 - wideImageH * 7680) <= 7680,
+          QStringLiteral("the fitted image keeps its aspect within one image px"));
+
+    const QSize small = WindowGeometry::windowSizeForImage(QSize(100, 100), output);
+    check(small == QSize(WindowGeometry::kMinimumWidth,
+                         WindowGeometry::kMinimumHeight),
+          QStringLiteral("a 100x100 capture opens in the minimum window"));
+    check(small.width() - WindowGeometry::kStripWidth
+              - 2 * WindowGeometry::kMargin >= 100,
+          QStringLiteral("the minimum window leaves room for a 100x100 image"));
+
+    const QSize tiny = WindowGeometry::windowSizeForImage(QSize(7680, 1440),
+                                                          QSize(300, 200));
+    check(tiny.width() <= 300 && tiny.height() <= 200,
+          QStringLiteral("the window never exceeds a tiny usable area"));
+
+    const QString title = WindowGeometry::windowTitle(
+        QStringLiteral("/tmp/sample.png"), QSize(256, 256));
+    check(title.contains(QStringLiteral("sample.png"))
+              && title.contains(QStringLiteral("256x256")),
+          QStringLiteral("the title has the file name and the image size"));
+    check(WindowGeometry::windowTitle(QString(), QSize(10, 20))
+              .contains(QStringLiteral("clipboard")),
+          QStringLiteral("a clipboard image is named clipboard in the title"));
 
     if (failures == 0)
         std::printf("all UI input checks passed\n");

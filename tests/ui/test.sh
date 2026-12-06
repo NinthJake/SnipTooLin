@@ -11,3 +11,5 @@ cmake -B "$build" -S "$repo" -DCMAKE_BUILD_TYPE=Release \
     -DSNIP_BUILD_UI_TESTS=ON >/dev/null
 cmake --build "$build" -j"$(nproc)" >/dev/null
 "$build/snip_ui_test"
+QT_SCALE_FACTOR=1.5 "$build/snip_ui_test"
+QT_SCALE_FACTOR=2 "$build/snip_ui_test"

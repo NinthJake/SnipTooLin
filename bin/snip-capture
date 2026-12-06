@@ -41,6 +41,8 @@ case $mode in
         # untouched (quoted: the geometry contains a space).
         geometry=$(slurp) || exit 0     # Esc / cancel: exit quietly
         [ -n "$geometry" ] || exit 0
+        # The region's origin tells the editor which output to open on.
+        origin=${geometry%% *}
         # -s 1 pins the output image to the layout-coordinate size the user
         # selected; grim's default is the largest scale of any output, which
         # would enlarge 1x areas on a mixed-DPI layout. See README.
@@ -54,6 +56,13 @@ case $mode in
             echo "snip-capture: grim failed to capture the outputs" >&2
             exit 1
         }
+        # A full capture spans the layout's bounding box; its origin is the
+        # top-left of the leftmost/topmost output.
+        if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+            origin=$(hyprctl monitors -j 2>/dev/null \
+                | jq -r 'if length > 0 then "\(map(.x)|min),\(map(.y)|min)" else empty end' \
+                || true)
+        fi
         ;;
 esac
 
@@ -71,4 +80,7 @@ if ! command -v -- "$snip" >/dev/null 2>&1; then
     exit 127
 fi
 
-exec "$snip" --captured "$tmp"
+args=(--captured)
+[ -n "${origin:-}" ] && args+=(--origin "$origin")
+args+=("$tmp")
+exec "$snip" "${args[@]}"

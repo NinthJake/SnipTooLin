@@ -2,6 +2,7 @@
 #include "OcrController.h"
 #include "OcrEngine.h"
 #include "Settings.h"
+#include "WindowGeometry.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -21,6 +22,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
@@ -28,10 +30,9 @@
 #include <QtMath>
 
 #include <cstdio>
+#include <limits>
 
 namespace {
-
-constexpr auto kWindowTitle = "snip";
 
 // Qt 6.12 drops qCritical output when stderr is not a terminal, but CLI
 // diagnostics have to reach stderr when it is redirected too.
@@ -56,6 +57,9 @@ struct Options
     bool ocrBoxes = false;
     bool showSettings = false;
     bool help = false;
+    bool hasOrigin = false;
+    int originX = 0;
+    int originY = 0;
     QString configGet;
     QString configSetKey;
     QString configSetValue;
@@ -86,6 +90,8 @@ void printUsage()
            "  --ocr-boxes   print one word per line: x y w h conf text\n"
            "  --ocr-panel   open the editor with the text panel for this rectangle\n"
            "                already filled in (headless test hook, works with --dump)\n"
+           "  --origin X,Y  layout origin of the capture: open on the output that\n"
+           "                contains it (snip-capture passes this)\n"
            "  --config-get KEY      print one setting and exit\n"
            "  --config-set KEY VAL  write one setting and exit\n"
            "  -h, --help    show this help\n";
@@ -138,6 +144,23 @@ bool parseOptions(const QStringList &args, Options *options)
                 return false;
             }
             options->ocrPanelRegion = args.at(++i);
+        } else if (arg == QLatin1String("--origin")) {
+            if (i + 1 >= args.size()) {
+                reportError(QStringLiteral("snip: --origin needs X,Y"));
+                return false;
+            }
+            const QStringList parts = args.at(++i).split(QLatin1Char(','));
+            bool xOk = false;
+            bool yOk = false;
+            if (parts.size() == 2)
+                options->originX = parts.at(0).trimmed().toInt(&xOk);
+            if (parts.size() == 2)
+                options->originY = parts.at(1).trimmed().toInt(&yOk);
+            if (parts.size() != 2 || !xOk || !yOk) {
+                reportError(QStringLiteral("snip: --origin needs X,Y in layout pixels"));
+                return false;
+            }
+            options->hasOrigin = true;
         } else if (arg == QLatin1String("--config-get")) {
             if (i + 1 >= args.size()) {
                 reportError(QStringLiteral("snip: --config-get needs a <group/key>"));
@@ -223,6 +246,114 @@ bool parseOcrRegion(const QString &text, QRect *region)
     *region = QRect(values[0], values[1], values[2], values[3]);
     return true;
 }
+
+// The output whose physical layout rectangle contains the capture origin.
+// QScreen reports layout positions unscaled but sizes divided by the device
+// pixel ratio, so the physical rectangle is position + size*dpr. Anything
+// outside the layout falls back to the nearest output.
+QScreen *screenForOrigin(const QPoint &origin)
+{
+    QScreen *closest = nullptr;
+    qint64 closestDistance = std::numeric_limits<qint64>::max();
+    for (QScreen *screen : QGuiApplication::screens()) {
+        const QRect rect(screen->geometry().topLeft(),
+                         screen->geometry().size() * screen->devicePixelRatio());
+        if (rect.contains(origin))
+            return screen;
+        const qint64 dx = origin.x() < rect.left() ? rect.left() - origin.x()
+                          : origin.x() > rect.right() ? origin.x() - rect.right()
+                                                      : 0;
+        const qint64 dy = origin.y() < rect.top() ? rect.top() - origin.y()
+                          : origin.y() > rect.bottom() ? origin.y() - rect.bottom()
+                                                       : 0;
+        if (dx * dx + dy * dy < closestDistance) {
+            closestDistance = dx * dx + dy * dy;
+            closest = screen;
+        }
+    }
+    return closest ? closest : QGuiApplication::primaryScreen();
+}
+
+// Hyprland does not let Wayland clients position themselves, so after the
+// window is mapped the editor asks the compositor to float its own window,
+// resize it, move it to the capture's output and centre it. Skipped on other
+// compositors (and in --dump), where the compositor's placement stands.
+class HyprlandPlacement : public QObject
+{
+public:
+    HyprlandPlacement(QString monitor, const QSize &size, QObject *parent)
+        : QObject(parent)
+        , m_monitor(std::move(monitor))
+        , m_size(size)
+    {
+    }
+
+    void start() { attempt(0); }
+
+private:
+    void attempt(int tries)
+    {
+        if (tries > 40 || m_monitor.isEmpty())
+            return;
+        QString address;
+        bool floating = false;
+        if (!findWindow(&address, &floating)) {
+            QTimer::singleShot(50, this, [this, tries] { attempt(tries + 1); });
+            return;
+        }
+        if (!floating)
+            dispatch(QStringLiteral("hl.dsp.window.float({ window = \"address:%1\", "
+                                    "action = \"toggle\" })")
+                         .arg(address));
+        dispatch(QStringLiteral("hl.dsp.window.resize({ window = \"address:%1\", "
+                                "x = %2, y = %3 })")
+                     .arg(address)
+                     .arg(m_size.width())
+                     .arg(m_size.height()));
+        dispatch(QStringLiteral("hl.dsp.window.move({ window = \"address:%1\", "
+                                "monitor = \"%2\" })")
+                     .arg(address, m_monitor));
+        dispatch(QStringLiteral("hl.dsp.window.center({ window = \"address:%1\" })")
+                     .arg(address));
+    }
+
+    bool findWindow(QString *address, bool *floating)
+    {
+        QProcess process;
+        process.start(QStringLiteral("hyprctl"),
+                      {QStringLiteral("-j"), QStringLiteral("clients")});
+        if (!process.waitForFinished(1000)) {
+            process.kill();
+            return false;
+        }
+        if (process.exitCode() != 0)
+            return false;
+        const QJsonArray clients =
+            QJsonDocument::fromJson(process.readAllStandardOutput()).array();
+        const qint64 pid = QCoreApplication::applicationPid();
+        for (const QJsonValue &value : clients) {
+            const QJsonObject client = value.toObject();
+            if (client.value(QStringLiteral("pid")).toInteger() != pid)
+                continue;
+            *address = client.value(QStringLiteral("address")).toString();
+            *floating = client.value(QStringLiteral("floating")).toBool();
+            return !address->isEmpty();
+        }
+        return false;
+    }
+
+    void dispatch(const QString &expression)
+    {
+        QProcess process;
+        process.start(QStringLiteral("hyprctl"),
+                      {QStringLiteral("dispatch"), expression});
+        if (!process.waitForFinished(1000) || process.exitCode() != 0)
+            qWarning().noquote() << "snip: hyprctl could not apply" << expression;
+    }
+
+    QString m_monitor;
+    QSize m_size;
+};
 
 QByteArray pngBytes(const QImage &image)
 {
@@ -473,8 +604,12 @@ int main(int argc, char *argv[])
     if (options.dump || options.ocr) {
         // Both modes have to work with no display and no GPU.
         qputenv("QT_QPA_PLATFORM", "offscreen");
-        if (options.dump)
+        if (options.dump) {
+            // Dumps are a 1x test hook: keep the PNG 1280x800 whatever
+            // QT_SCALE_FACTOR the caller has set.
+            qputenv("QT_SCALE_FACTOR", "1");
             QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+        }
     }
 
     QGuiApplication app(argc, argv);
@@ -628,7 +763,25 @@ int main(int argc, char *argv[])
             removeCaptureTemp(inputPath);
         return 1;
     }
-    window->setTitle(QString::fromLatin1(kWindowTitle));
+    window->setTitle(WindowGeometry::windowTitle(inputPath, image.size()));
+
+    const QSize imageSize = image.size();
+    QScreen *targetScreen = options.hasOrigin
+                                ? screenForOrigin(QPoint(options.originX, options.originY))
+                                : nullptr;
+    QSize windowSize = window->size();
+    if (!options.dump) {
+        QScreen *screen = targetScreen;
+        if (!screen)
+            screen = window->screen() ? window->screen()
+                                      : QGuiApplication::primaryScreen();
+        if (screen) {
+            windowSize = WindowGeometry::windowSizeForImage(
+                imageSize, screen->availableGeometry().size());
+            window->resize(windowSize);
+        }
+    }
+
     if (options.showSettings)
         window->setProperty("settingsOpen", true);
 
@@ -693,6 +846,12 @@ int main(int argc, char *argv[])
                             panelRegion.width(), panelRegion.height());
 
     window->show();
+
+    if (targetScreen && !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE")) {
+        auto *placement =
+            new HyprlandPlacement(targetScreen->name(), windowSize, window);
+        placement->start();
+    }
 
     // Only a fresh capture has side effects. Opening an existing image with
     // `snip file.png` must not touch the clipboard or write anything.

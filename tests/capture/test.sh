@@ -33,17 +33,33 @@ EOF
 cat > "$shimbin/snip" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >> "$SNIP_LOG"
-[ "${1:-}" = "--captured" ] && [ -f "${2:-}" ] && echo exists >> "$SNIP_EXISTS_LOG"
+last="${!#}"
+[ "${1:-}" = "--captured" ] && [ -f "$last" ] && echo exists >> "$SNIP_EXISTS_LOG"
 [ "${SNIP_FAIL:-0}" = 1 ] && exit 3
 exit 0
 EOF
-chmod +x "$shimbin/grim" "$shimbin/slurp" "$shimbin/snip"
+
+cat > "$shimbin/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "monitors" ] && [ "${2:-}" = "-j" ]; then
+    printf '%s\n' '[{"name":"DP-1","x":647,"y":0,"width":2560,"height":1440},{"name":"DP-2","x":3207,"y":0,"width":2560,"height":1440},{"name":"HDMI-A-1","x":5767,"y":0,"width":2560,"height":1440}]'
+    exit 0
+fi
+exit 1
+EOF
+chmod +x "$shimbin/grim" "$shimbin/slurp" "$shimbin/snip" "$shimbin/hyprctl"
 
 # A PATH with grim/slurp but no snip, for the "snip missing" case.
 gsbin=$tmp/gs
 mkdir -p "$gsbin"
 ln -s "$shimbin/grim" "$gsbin/grim"
 ln -s "$shimbin/slurp" "$gsbin/slurp"
+
+# A PATH where jq exists but fails, for "no layout origin" on output mode.
+failbin=$tmp/failbin
+mkdir -p "$failbin"
+printf '#!/bin/sh\nexit 1\n' > "$failbin/jq"
+chmod +x "$failbin/jq"
 
 run=$tmp/run
 grimlog=$tmp/grim.log
@@ -77,7 +93,11 @@ grep -Fxq -- "-s" "$grimlog" && ok "area: explicit -s" || notok "area: explicit 
 grep -Fxq -- "-g" "$grimlog" && ok "area: grim -g used" || notok "area: grim -g used"
 grep -Fxq -- "--captured" "$sniplog" && ok "area: snip gets --captured" \
     || notok "area: snip gets --captured"
-if [ "$(sed -n 2p "$sniplog")" = "$(tail -n 1 "$grimlog")" ]; then
+grep -Fxq -- "--origin" "$sniplog" && ok "area: snip gets --origin" \
+    || notok "area: snip gets --origin"
+grep -Fxq -- "10,20" "$sniplog" && ok "area: origin is the region origin" \
+    || notok "area: origin is the region origin"
+if [ "$(tail -n 1 "$sniplog")" = "$(tail -n 1 "$grimlog")" ]; then
     ok "area: snip opens the captured file"
 else
     notok "area: snip opens the captured file"
@@ -113,6 +133,20 @@ EXTRA_ENV=()
 if run_capture "$shimbin:$PATH" output; then ok "output: exit 0"; else notok "output: exit 0"; fi
 grep -Fxq -- "-g" "$grimlog" && notok "output: no -g" || ok "output: no -g"
 [ -f "$sniplog" ] && ok "output: snip runs" || notok "output: snip runs"
+grep -Fxq -- "--origin" "$sniplog" && grep -Fxq -- "647,0" "$sniplog" \
+    && ok "output: origin is the layout top-left" \
+    || notok "output: origin is the layout top-left"
+
+# Without a working jq the layout origin is unknown and omitted.
+reset
+if run_capture "$failbin:$shimbin:$PATH" output; then
+    ok "output without jq: exit 0"
+else
+    notok "output without jq: exit 0"
+fi
+grep -Fxq -- "--origin" "$sniplog" \
+    && notok "output without jq: no --origin" \
+    || ok "output without jq: no --origin"
 
 # --- negative-origin geometry (monitor left of / above the primary) ---------
 reset
@@ -121,6 +155,9 @@ if run_capture "$shimbin:$PATH" area; then ok "negative origin: exit 0"; else no
 grep -Fxq -- "-2560,-720 1280x720" "$grimlog" 2>/dev/null \
     && ok "negative origin: geometry untouched" \
     || notok "negative origin: geometry untouched"
+grep -Fxq -- "-2560,-720" "$sniplog" \
+    && ok "negative origin: origin passed through" \
+    || notok "negative origin: origin passed through"
 
 # --- stale temp sweep -------------------------------------------------------
 reset
