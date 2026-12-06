@@ -12,14 +12,26 @@ struct Annotation
     enum class Tool {
         Pen,
         Highlight,
-        // Shape, Blur and Text are added by the later tool tasks.
+        Shape,
+        // Blur and Text are added by the later tool tasks.
+    };
+
+    enum class ShapeKind {
+        Rect,
+        Ellipse,
+        Arrow,
+        Line,
     };
 
     Tool tool = Tool::Pen;
-    QColor color = Qt::red;
-    qreal width = 4.0;
-    QVector<QPointF> points;
+    QColor color = Qt::red;   // stroke colour (pen/highlight too)
+    qreal width = 4.0;        // stroke/outline width; 0 = no outline for shapes
+    QVector<QPointF> points;  // pen path; shapes use first/last as the bounds
+    ShapeKind shapeKind = ShapeKind::Rect;
+    QColor fill;              // shape interior; invalid = transparent
 
     static QString toolName(Tool tool);
     static bool toolFromName(const QString &name, Tool *tool);
+    static QString shapeName(ShapeKind kind);
+    static bool shapeFromName(const QString &name, ShapeKind *kind);
 };

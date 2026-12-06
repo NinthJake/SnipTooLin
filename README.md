@@ -45,7 +45,8 @@ no clipboard write, nothing saved to disk.
 
 ## Drawing tools
 
-The tool strip has two working tools; the other three are placeholders.
+The tool strip has the pen, highlighter and shape tools; blur and text are
+placeholders.
 
 - **Pen** — freehand, opaque, round caps, 8 preset colours plus a custom
   colour dialog, width 1–64 image pixels.
@@ -272,3 +273,40 @@ The OCR output contains "Settings", "Autosave", "Save folder", "Pen colour",
 "Blur strength". `tests/settings/test.sh` runs the config checks, the autosave
 on/off runs against the offscreen platform, and the same dump, reading the
 labels back with `snip --ocr` when it is available (or tesseract).
+
+## Shapes
+
+The shape tool (the diamond in the tool strip) draws rectangles, ellipses,
+arrows and lines. The options bar picks the kind (the last one stays selected),
+Outline or Filled, the outline and fill colours (six presets plus a custom
+colour dialog each) and the outline width, 1–16 px; a filled shape can also
+have no outline (width 0).
+
+Drag from one corner to the other. **Shift** keeps rectangles and ellipses
+square/circular and snaps lines and arrows to 45°; **Alt** grows the shape from
+the press point as its centre. The drag is previewed live with the same
+renderer as the released shape. Esc cancels the shape in progress, and one
+finished shape is one undo step.
+
+Arrows are a straight shaft with a filled head at the end point; the head is
+four times the stroke width, at least 6 px. Lines and arrows use the outline
+colour; their fill setting is ignored. All coordinates are image pixels, and
+shape bounds snap to whole image pixels so a shape drawn live matches
+`--script` with those integer bounds exactly.
+
+Headless checks:
+
+```sh
+testdata/check-t5.sh ./build/snip
+```
+
+It covers a filled rectangle (corners and one pixel outside each edge), the
+empty interior of an outline rectangle, an ellipse that leaves its bounding-box
+corners untouched, a straight line, the arrow shaft and head, undo, and the
+script op validation. The test base is 714×714: the dump window minus the 46 px
+header and 40 px options bar fits it 1:1, so edge pixels are not resampled.
+
+`tests/ui/test.sh` drives the window in-process with QTest (no compositor and
+no ydotool): it clicks the shape tool, drags a filled rectangle on a 714×714
+image, and checks preview == release, the Shift square/45° bounds, Alt from the
+centre, and Esc cancelling the shape.

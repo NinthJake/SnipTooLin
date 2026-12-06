@@ -1,0 +1,4 @@
+[
+  {"tool": "shape", "kind": "ellipse", "x0": 140, "y0": 20, "x1": 240, "y1": 120,
+   "stroke": "#ff0000", "strokeWidth": 0, "fill": "#00ffff"}
+]

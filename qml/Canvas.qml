@@ -6,10 +6,17 @@ import QtQuick
 Item {
     id: canvas
 
-    // "pen"/"highlight" draw, "text" picks an OCR region, "" is view-only.
+    // "pen"/"highlight" draw, "shape" drags a shape, "text" picks an OCR
+    // region, "" is view-only.
     property string tool: ""
     property color strokeColor: "#ffffff"
     property real strokeWidth: 4
+    // Shape style: filled draws the interior in fillColor, outline does not.
+    // shapeKind is one of rect|ellipse|arrow|line; the last one chosen stays.
+    property color fillColor: "transparent"
+    property bool filled: false
+    property string shapeKind: "rect"
+    property point shapeAnchor: Qt.point(0, 0)
 
     // OCR drag state, in canvas item coordinates. Drawn only while the mouse
     // is down, so it can never end up in a screenshot, the dump or the undo
@@ -19,7 +26,8 @@ Item {
 
     signal ocrRegionSelected(int x, int y, int width, int height)
 
-    readonly property bool drawingTool: tool === "pen" || tool === "highlight"
+    readonly property bool isShape: tool === "shape"
+    readonly property bool drawingTool: tool === "pen" || tool === "highlight" || isShape
     readonly property size imageSize: document.imageSize
     readonly property bool hasImage: imageSize.width > 0 && imageSize.height > 0
 
@@ -61,6 +69,33 @@ Item {
         const r = imageRect
         return Qt.point(Math.max(r.x, Math.min(r.x + r.width, x)),
                         Math.max(r.y, Math.min(r.y + r.height, y)))
+    }
+
+    // Drag bounds with the shape modifiers: Shift makes a square/circle or
+    // snaps a line to 45 degrees, Alt grows from the press point as centre.
+    // Returns [start, end] in whole image pixels.
+    function shapeBounds(anchor, current, shift, alt) {
+        let dx = current.x - anchor.x
+        let dy = current.y - anchor.y
+        const lineLike = shapeKind === "line" || shapeKind === "arrow"
+        if (shift) {
+            if (lineLike) {
+                const length = Math.hypot(dx, dy)
+                let angle = Math.atan2(dy, dx)
+                angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4)
+                dx = Math.cos(angle) * length
+                dy = Math.sin(angle) * length
+            } else {
+                const side = Math.max(Math.abs(dx), Math.abs(dy))
+                dx = (dx < 0 ? -1 : 1) * side
+                dy = (dy < 0 ? -1 : 1) * side
+            }
+        }
+        if (alt)
+            return [Qt.point(Math.round(anchor.x - dx), Math.round(anchor.y - dy)),
+                    Qt.point(Math.round(anchor.x + dx), Math.round(anchor.y + dy))]
+        return [Qt.point(Math.round(anchor.x), Math.round(anchor.y)),
+                Qt.point(Math.round(anchor.x + dx), Math.round(anchor.y + dy))]
     }
 
     Rectangle {
@@ -116,6 +151,18 @@ Item {
             const point = canvas.imagePoint(mouse.x, mouse.y)
             if (!canvas.insideImage(point))
                 return
+            if (canvas.isShape) {
+                canvas.shapeAnchor = point
+                const bounds = canvas.shapeBounds(
+                    point, point, (mouse.modifiers & Qt.ShiftModifier) !== 0,
+                    (mouse.modifiers & Qt.AltModifier) !== 0)
+                document.annotations.beginShape(
+                    canvas.shapeKind, canvas.strokeColor.toString(),
+                    canvas.strokeWidth,
+                    canvas.filled ? canvas.fillColor.toString() : "",
+                    bounds[0].x, bounds[0].y, bounds[1].x, bounds[1].y)
+                return
+            }
             document.annotations.beginStroke(canvas.tool, canvas.strokeColor,
                                              canvas.strokeWidth, point.x, point.y)
         }
@@ -130,6 +177,15 @@ Item {
                     || mouse.x > canvas.width || mouse.y > canvas.height)
                 return
             const point = canvas.imagePoint(mouse.x, mouse.y)
+            if (canvas.isShape) {
+                const bounds = canvas.shapeBounds(
+                    canvas.shapeAnchor, point,
+                    (mouse.modifiers & Qt.ShiftModifier) !== 0,
+                    (mouse.modifiers & Qt.AltModifier) !== 0)
+                document.annotations.updateShape(bounds[0].x, bounds[0].y,
+                                                 bounds[1].x, bounds[1].y)
+                return
+            }
             document.annotations.appendStrokePoint(point.x, point.y)
         }
 

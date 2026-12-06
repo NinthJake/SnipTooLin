@@ -31,6 +31,12 @@ public:
     Q_INVOKABLE void beginStroke(const QString &tool, const QString &color,
                                  qreal width, qreal x, qreal y);
     Q_INVOKABLE void appendStrokePoint(qreal x, qreal y);
+    // Shapes: drag bounds in image pixels; width 0 means no outline, an empty
+    // fill colour means transparent. endStroke()/cancelStroke() finish them.
+    Q_INVOKABLE void beginShape(const QString &kind, const QString &stroke,
+                                qreal strokeWidth, const QString &fill,
+                                qreal x0, qreal y0, qreal x1, qreal y1);
+    Q_INVOKABLE void updateShape(qreal x0, qreal y0, qreal x1, qreal y1);
     Q_INVOKABLE void endStroke();
     Q_INVOKABLE void cancelStroke();
     Q_INVOKABLE void undo();
