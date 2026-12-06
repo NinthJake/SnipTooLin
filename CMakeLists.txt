@@ -14,12 +14,15 @@ qt_add_executable(snip
     src/ImageDocument.h
     src/OcrEngine.cpp
     src/OcrEngine.h
+    src/Settings.cpp
+    src/Settings.h
 )
 
 # Keep the QML files at the root of the module so loadFromModule("Snip", "Main")
 # finds them while the sources stay in qml/.
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/Canvas.qml PROPERTIES QT_RESOURCE_ALIAS Canvas.qml)
+set_source_files_properties(qml/SettingsDialog.qml PROPERTIES QT_RESOURCE_ALIAS SettingsDialog.qml)
 set_source_files_properties(qml/ToolBar.qml PROPERTIES QT_RESOURCE_ALIAS ToolBar.qml)
 set_source_files_properties(qml/ToolStrip.qml PROPERTIES QT_RESOURCE_ALIAS ToolStrip.qml)
 
@@ -29,6 +32,7 @@ qt_add_qml_module(snip
     QML_FILES
         qml/Main.qml
         qml/Canvas.qml
+        qml/SettingsDialog.qml
         qml/ToolBar.qml
         qml/ToolStrip.qml
 )
