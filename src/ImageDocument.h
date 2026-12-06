@@ -2,10 +2,12 @@
 
 #include "AnnotationModel.h"
 
+#include <QByteArray>
 #include <QColor>
 #include <QImage>
 #include <QJsonArray>
 #include <QObject>
+#include <QRect>
 #include <QQuickImageProvider>
 #include <QSize>
 #include <QUrl>
@@ -42,6 +44,11 @@ public:
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
 
+    // Undo history budget in bytes, from settings (history/maxBytes). A step
+    // that changes the base image stores only the pixels it touched, so the
+    // budget is real memory, not a count of 33 MB snapshots.
+    void setHistoryBudget(qint64 bytes);
+
     // Defaults for --script ops that omit colour, size, mode or strength.
     void setDefaults(const QColor &penColor, qreal penWidth,
                      const QColor &highlightColor, qreal highlightWidth,
@@ -53,15 +60,21 @@ signals:
     void undoRedoChanged();
 
 private:
-    struct Snapshot
+    // One undo step. Annotation-only steps leave rect empty; a redaction step
+    // stores the base pixels before and after the change for that rectangle
+    // (the brush plus anything that was baked in).
+    struct Step
     {
-        QImage base;
-        QVector<Annotation> annotations;
+        QVector<Annotation> before;
+        QVector<Annotation> after;
+        QRect rect;
+        QByteArray beforePixels;
+        QByteArray afterPixels;
     };
 
-    void pushUndo();
-    void restore(const Snapshot &snapshot);
     void commitAnnotation(const Annotation &annotation);
+    void trimHistory();
+    qint64 retainedHistoryBytes() const;
     void invalidate();
 
     QImage m_image;
@@ -69,8 +82,8 @@ private:
     bool m_finishedValid = false;
     quint64 m_revision = 0;
     AnnotationModel *m_annotations;
-    QVector<Snapshot> m_undo;
-    QVector<Snapshot> m_redo;
+    QVector<Step> m_undo;
+    QVector<Step> m_redo;
 
     QColor m_penColor;
     QColor m_highlightColor;
@@ -79,7 +92,8 @@ private:
     QString m_blurMode;
     int m_blurStrength = 0;
 
-    static constexpr int kMaxHistory = 30;
+    static constexpr int kMaxHistorySteps = 30;
+    qint64 m_maxHistoryBytes = 512LL * 1024 * 1024;
 };
 
 // Serves ImageDocument::renderedImage() to QML as image://doc/base?<revision>.

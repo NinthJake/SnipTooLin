@@ -42,6 +42,7 @@ check_eq "fresh: highlight colour"   "#ffd60a" "$(run --config-get highlight/col
 check_eq "fresh: highlight width"    18     "$(run --config-get highlight/width)"
 check_eq "fresh: blur mode"          scramble "$(run --config-get blur/mode)"
 check_eq "fresh: blur strength"      12     "$(run --config-get blur/strength)"
+check_eq "fresh: history budget"     536870912 "$(run --config-get history/maxBytes)"
 [ ! -e "$ini" ] && ok "fresh: no config file written" \
     || notok "fresh: no config file written"
 
@@ -63,6 +64,8 @@ run --config-set blur/mode scramble >/dev/null 2>&1
 check_eq "set: blur mode" scramble "$(run --config-get blur/mode)"
 run --config-set blur/strength 24 >/dev/null 2>&1
 check_eq "set: blur strength" 24 "$(run --config-get blur/strength)"
+run --config-set history/maxBytes 268435456 >/dev/null 2>&1
+check_eq "set: history budget" 268435456 "$(run --config-get history/maxBytes)"
 
 # --- invalid keys and values ----------------------------------------------
 expect_rc() {
@@ -86,6 +89,8 @@ expect_rc "invalid: width too large"      2 run --config-set pen/width 999
 expect_rc "invalid: colour"               2 run --config-set pen/color notacolour
 expect_rc "invalid: blur mode"            2 run --config-set blur/mode pixelate
 expect_rc "invalid: blur strength"        2 run --config-set blur/strength 0
+expect_rc "invalid: history budget text"  2 run --config-set history/maxBytes abc
+expect_rc "invalid: history below floor"  2 run --config-set history/maxBytes 1048576
 expect_rc "invalid: config-get with file" 1 run --config-get save/autosave testdata/sample.png
 
 # Bad values must not have changed anything.

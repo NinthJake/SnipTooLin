@@ -43,6 +43,21 @@ Only a capture has side effects:
 `snip image.png` without the flag opens an existing file and changes nothing:
 no clipboard write, nothing saved to disk.
 
+## Keyboard
+
+| key | action |
+|-----|--------|
+| P / H / S / B / T | pen, highlighter, shape, blur, text tool |
+| Esc | close the settings dialog, cancel a stroke, close the OCR panel, then the window (first that applies) |
+| Ctrl+Z | undo (one step per stroke, shape or redaction) |
+| Ctrl+Shift+Z, Ctrl+Y | redo (multi-step; any new action clears it) |
+| Ctrl+C | copy the current image |
+| Ctrl+S | save as PNG |
+| Ctrl+Q | quit |
+
+Tool letters and the editing shortcuts are ignored while the settings
+dialog is open, so its controls keep their own keys.
+
 ## Drawing tools
 
 The tool strip has the pen, highlighter, shape, blur and text tools.
@@ -263,6 +278,7 @@ written as you make them and apply to the next capture, no restart needed.
 | `highlight/width` | `18` | highlighter width, 1-64 |
 | `blur/mode` | `scramble` | `blur` or `scramble` |
 | `blur/strength` | `12` | blur strength, 1-64 |
+| `history/maxBytes` | `536870912` | undo history budget in bytes (floor 64 MiB); oldest steps are dropped first |
 
 No file is written until a setting changes. Missing keys use the defaults; a
 file that is not INI at all is reported as a warning and left as it is, with

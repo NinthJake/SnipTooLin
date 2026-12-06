@@ -20,6 +20,7 @@ constexpr auto kHighlightColorKey = "highlight/color";
 constexpr auto kHighlightWidthKey = "highlight/width";
 constexpr auto kBlurModeKey = "blur/mode";
 constexpr auto kBlurStrengthKey = "blur/strength";
+constexpr auto kHistoryMaxBytesKey = "history/maxBytes";
 
 constexpr auto kDefaultPenColor = "#ff453a";
 constexpr auto kDefaultHighlightColor = "#ffd60a";
@@ -55,6 +56,15 @@ int parseIntValue(const QVariant &value, int fallback, int minimum, int maximum)
     bool ok = false;
     const int number = value.toString().toInt(&ok);
     if (!ok || number < minimum || number > maximum)
+        return fallback;
+    return number;
+}
+
+qint64 parseByteValue(const QVariant &value, qint64 fallback, qint64 minimum)
+{
+    bool ok = false;
+    const qint64 number = value.toString().trimmed().toLongLong(&ok);
+    if (!ok || number < minimum)
         return fallback;
     return number;
 }
@@ -152,6 +162,8 @@ Settings::Settings(QObject *parent)
         m_blurMode = QStringLiteral("scramble");
     m_blurStrength = parseIntValue(read(kBlurStrengthKey, 12), 12,
                                    minBlurStrength, maxBlurStrength);
+    m_historyMaxBytes = parseByteValue(read(kHistoryMaxBytesKey, defaultHistoryMaxBytes),
+                                       defaultHistoryMaxBytes, minHistoryMaxBytes);
 
     if (iniLooksBroken(configFilePath())) {
         logWarning(QStringLiteral("snip: %1 is not a readable INI file; "
@@ -188,6 +200,7 @@ QStringList Settings::knownKeys()
         QString::fromLatin1(kPenColorKey),      QString::fromLatin1(kPenWidthKey),
         QString::fromLatin1(kHighlightColorKey), QString::fromLatin1(kHighlightWidthKey),
         QString::fromLatin1(kBlurModeKey),      QString::fromLatin1(kBlurStrengthKey),
+        QString::fromLatin1(kHistoryMaxBytesKey),
     };
 }
 
@@ -214,6 +227,8 @@ QString Settings::value(const QString &key) const
         return m_blurMode;
     if (key == QLatin1String(kBlurStrengthKey))
         return QString::number(m_blurStrength);
+    if (key == QLatin1String(kHistoryMaxBytesKey))
+        return QString::number(m_historyMaxBytes);
     return {};
 }
 
@@ -270,6 +285,14 @@ bool Settings::setValue(const QString &key, const QString &text)
         if (!isBlurMode(mode))
             return false;
         setBlurMode(mode);
+        return true;
+    }
+    if (key == QLatin1String(kHistoryMaxBytesKey)) {
+        bool ok = false;
+        const qint64 bytes = text.trimmed().toLongLong(&ok);
+        if (!ok || bytes < minHistoryMaxBytes)
+            return false;
+        setHistoryMaxBytes(bytes);
         return true;
     }
     return false;
@@ -356,6 +379,15 @@ void Settings::setBlurMode(const QString &mode)
     m_blurMode = normalized;
     store(QString::fromLatin1(kBlurModeKey), m_blurMode);
     emit blurModeChanged();
+}
+
+void Settings::setHistoryMaxBytes(qint64 bytes)
+{
+    if (bytes < minHistoryMaxBytes || m_historyMaxBytes == bytes)
+        return;
+    m_historyMaxBytes = bytes;
+    store(QString::fromLatin1(kHistoryMaxBytesKey), bytes);
+    emit historyMaxBytesChanged();
 }
 
 void Settings::setBlurStrength(int strength)

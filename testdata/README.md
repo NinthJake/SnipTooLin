@@ -80,6 +80,8 @@ The shipped ops:
 - `blur-over-ink.json` — the same ink, then a scramble stroke over it; proves
   the bake rule (the text must disappear although ink was above it).
 - `blur-undo.json` — a scramble stroke, then undo.
+- `redact-40.json` — forty scramble strokes across a 3840×2160 image, used by
+  the history-memory check.
 
 ## `check-t4.sh`
 
@@ -122,6 +124,24 @@ then runs the six shape ops and checks: filled rectangle corners and the four
 ellipse bounding-box corners untouched, arrow shaft and head, straight line,
 undo, and invalid ops (bad kind, zero-width line, bad fill, missing
 coordinates/stroke) failing with a message.
+
+## `check-t9.sh`
+
+```sh
+testdata/check-t9.sh ./build/snip
+```
+
+Undo history under memory pressure, on a 3840×2160 image it generates in its
+temp directory:
+
+- forty scramble redactions must finish with a peak RSS under 700 MB (measured
+  with `/usr/bin/time -v`, or `getrusage` through python3 when GNU time is not
+  installed);
+- fifteen undos must land exactly on the twenty-five-redaction image, and ten
+  undos on the thirty-redaction image (ImageMagick AE 0 on the image area);
+- undo 3 followed by redo 3 must return to the ten-redaction image.
+
+The keyboard map and multi-step redo keys are checked by `tests/ui/test.sh`.
 
 ## `check-t6.sh`
 
