@@ -9,6 +9,7 @@ keeps a copy on the clipboard, and renders itself offscreen for testing.
 - Qt 6.5 or newer: base, declarative, wayland (Arch: `qt6-base qt6-declarative qt6-wayland`)
 - `wl-clipboard` (`wl-copy`, `wl-paste`)
 - a running Wayland session
+- for OCR: `tesseract` and `tesseract-data-eng`
 
 ## Build
 
@@ -56,6 +57,25 @@ renderer), writes a 1280×800 PNG of the whole window — header, tool strip and
 the image fitted and centred — and exits 0. `--dump` writes no clipboard or
 auto-save files.
 
+## OCR (text extraction)
+
+```sh
+./build/snip --ocr image.png                        # text on stdout
+./build/snip --ocr image.png --ocr-region 10,20,400,120
+./build/snip --ocr image.png --ocr-boxes            # x y w h conf text
+```
+
+`--ocr-region` takes X,Y,W,H in image pixels; `--ocr-boxes` prints one word per
+line and uses source-image coordinates. Recognition runs tesseract 5 with
+`--psm 3 -l eng`; images narrower than 800 px are greyscaled and doubled before
+recognition (both steps are switchable in `OcrEngine::Settings`). Exit codes:
+0 success, 2 bad arguments, 3 tesseract missing, 4 unreadable image. OCR writes
+nothing but a short-lived file under `$XDG_RUNTIME_DIR/snip/`.
+
+`testdata/ocr/` holds the four fixtures and the exact text each one contains
+(`*.expected.txt`); `tools/make_ocr_fixtures.cpp` regenerates them
+(`cmake -DSNIP_BUILD_FIXTURES=ON`).
+
 ## Install
 
 ```sh
@@ -69,6 +89,8 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
 - `src/main.cpp` — CLI parsing, image loading, clipboard and autosave I/O.
 - `src/ImageDocument.{h,cpp}` — the base image, its image provider URL, and the
   undo/redo stack (API only, no tool uses it yet).
+- `src/OcrEngine.{h,cpp}` — tesseract via QProcess: plain text, word boxes,
+  preprocessing.
 - `qml/Main.qml` — window, shortcuts, save dialog, layout.
 - `qml/Canvas.qml` — fit-to-window canvas with `imagePoint(x, y)` /
   `itemPoint(ix, iy)` mapping between item and image pixels.

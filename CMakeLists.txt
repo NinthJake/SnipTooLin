@@ -12,6 +12,8 @@ qt_add_executable(snip
     src/main.cpp
     src/ImageDocument.cpp
     src/ImageDocument.h
+    src/OcrEngine.cpp
+    src/OcrEngine.h
 )
 
 # Keep the QML files at the root of the module so loadFromModule("Snip", "Main")
@@ -34,5 +36,12 @@ qt_add_qml_module(snip
 target_link_libraries(snip PRIVATE Qt6::Quick)
 
 target_compile_options(snip PRIVATE -Wall -Wextra)
+
+# Regenerates testdata/ocr/. Off by default: the PNGs are committed.
+option(SNIP_BUILD_FIXTURES "Build the OCR fixture generator under tools/" OFF)
+if(SNIP_BUILD_FIXTURES)
+    qt_add_executable(make_ocr_fixtures tools/make_ocr_fixtures.cpp)
+    target_link_libraries(make_ocr_fixtures PRIVATE Qt6::Gui)
+endif()
 
 install(TARGETS snip RUNTIME DESTINATION bin)

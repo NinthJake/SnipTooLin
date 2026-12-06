@@ -1,0 +1,2 @@
+Capture the screen, mark it up, copy the result.
+Every snip is saved to the pictures folder.
