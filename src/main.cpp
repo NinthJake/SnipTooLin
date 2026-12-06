@@ -1,0 +1,365 @@
+#include "ImageDocument.h"
+
+#include <QBuffer>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QUrl>
+
+namespace {
+
+constexpr auto kWindowTitle = "snip";
+
+struct Options
+{
+    QString inputFile;
+    QString dumpFile;
+    bool dump = false;
+    bool help = false;
+};
+
+void printUsage()
+{
+    qInfo().noquote()
+        << "usage: snip [<file.png>]\n"
+           "       snip --dump <out.png> <file.png>\n"
+           "\n"
+           "  <file.png>   image to open (default: read an image from the clipboard)\n"
+           "  --dump OUT   render the editor window offscreen to OUT and exit\n"
+           "  -h, --help   show this help";
+}
+
+// Parses argv without touching Qt so that the platform can be chosen before
+// QGuiApplication is constructed (--dump needs the offscreen platform).
+bool parseOptions(const QStringList &args, Options *options)
+{
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &arg = args.at(i);
+        if (arg == QLatin1String("--dump")) {
+            if (i + 1 >= args.size()) {
+                qCritical("snip: --dump needs an output file");
+                return false;
+            }
+            options->dump = true;
+            options->dumpFile = args.at(++i);
+        } else if (arg == QLatin1String("--help") || arg == QLatin1String("-h")) {
+            options->help = true;
+        } else if (arg.startsWith(QLatin1Char('-'))) {
+            qCritical().noquote() << "snip: unknown option" << arg;
+            return false;
+        } else if (options->inputFile.isEmpty()) {
+            options->inputFile = arg;
+        } else {
+            qCritical().noquote() << "snip: unexpected argument" << arg;
+            return false;
+        }
+    }
+    if (options->dump && options->inputFile.isEmpty()) {
+        qCritical("snip: --dump needs an image file");
+        return false;
+    }
+    return true;
+}
+
+QByteArray pngBytes(const QImage &image)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+// Reads the image/png clipboard via wl-paste; empty QImage if unavailable.
+QImage imageFromClipboard()
+{
+    QProcess process;
+    process.start(QStringLiteral("wl-paste"),
+                  {QStringLiteral("--type"), QStringLiteral("image/png")});
+    if (!process.waitForStarted(3000)) {
+        qCritical("snip: cannot run wl-paste: %s",
+                  qUtf8Printable(process.errorString()));
+        return {};
+    }
+    process.closeWriteChannel();
+    if (!process.waitForFinished(5000)) {
+        process.kill();
+        process.waitForFinished();
+        qCritical("snip: wl-paste did not answer");
+        return {};
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        qCritical("snip: clipboard has no image/png data (%s)",
+                  qUtf8Printable(QString::fromUtf8(process.readAllStandardError()).trimmed()));
+        return {};
+    }
+    const QByteArray data = process.readAllStandardOutput();
+    if (data.isEmpty()) {
+        qCritical("snip: clipboard image is empty");
+        return {};
+    }
+    return QImage::fromData(data, "PNG");
+}
+
+// Puts the image on the Wayland clipboard. wl-copy forks a daemon that keeps
+// serving the selection, so this works both at startup and for Ctrl+C.
+bool copyImageToClipboard(const QImage &image, QString *error)
+{
+    if (image.isNull()) {
+        *error = QStringLiteral("no image to copy");
+        return false;
+    }
+    const QByteArray bytes = pngBytes(image);
+    if (bytes.isEmpty()) {
+        *error = QStringLiteral("could not encode the image as PNG");
+        return false;
+    }
+    QProcess process;
+    process.start(QStringLiteral("wl-copy"),
+                  {QStringLiteral("--type"), QStringLiteral("image/png")});
+    if (!process.waitForStarted(3000)) {
+        *error = QStringLiteral("cannot run wl-copy: %1").arg(process.errorString());
+        return false;
+    }
+    process.write(bytes);
+    process.closeWriteChannel();
+    if (!process.waitForFinished(5000)) {
+        process.kill();
+        process.waitForFinished();
+        *error = QStringLiteral("wl-copy did not finish");
+        return false;
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        *error = QStringLiteral("wl-copy failed: %1")
+                     .arg(QString::fromUtf8(process.readAllStandardError()).trimmed());
+        return false;
+    }
+    return true;
+}
+
+// Auto-save is on unless ~/.config/snip/snip.ini says [save] autosave=false.
+bool autosaveEnabled()
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+                         + QStringLiteral("/snip/snip.ini");
+    if (!QFileInfo::exists(path))
+        return true;
+    const QSettings settings(path, QSettings::IniFormat);
+    const QVariant value = settings.value(QStringLiteral("save/autosave"), true);
+    if (value.metaType().id() == QMetaType::QString) {
+        const QString text = value.toString().trimmed().toLower();
+        return text.isEmpty() || text == QLatin1String("true")
+               || text == QLatin1String("1") || text == QLatin1String("yes")
+               || text == QLatin1String("on");
+    }
+    return value.toBool();
+}
+
+// Saves every opened capture to ~/Pictures/Screenshots so a screenshot is
+// never lost to a crash. Returns the written path, or empty if disabled/failed.
+QString autosaveCapture(const QImage &image)
+{
+    if (image.isNull() || !autosaveEnabled())
+        return {};
+    const QString dirPath = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)
+                            + QStringLiteral("/Screenshots");
+    QDir dir(dirPath);
+    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
+        qWarning().noquote() << "snip: cannot create" << dirPath;
+        return {};
+    }
+    const QString base = QStringLiteral("snip-")
+                         + QDateTime::currentDateTime().toString(
+                             QStringLiteral("yyyyMMdd-HHmmss"));
+    QString path = dir.filePath(base + QStringLiteral(".png"));
+    for (int suffix = 1; QFileInfo::exists(path); ++suffix)
+        path = dir.filePath(QStringLiteral("%1-%2.png").arg(base).arg(suffix));
+    if (!image.save(path, "PNG")) {
+        qWarning().noquote() << "snip: cannot autosave to" << path;
+        return {};
+    }
+    return path;
+}
+
+// QML-facing actions that need process or file I/O, which QML cannot do.
+class AppController : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit AppController(ImageDocument *document, QObject *parent = nullptr)
+        : QObject(parent)
+        , m_document(document)
+    {
+    }
+
+    Q_INVOKABLE bool copyToClipboard()
+    {
+        QString error;
+        if (!copyImageToClipboard(m_document->image(), &error)) {
+            qWarning("snip: %s", qUtf8Printable(error));
+            m_lastError = error;
+            return false;
+        }
+        m_lastError.clear();
+        return true;
+    }
+
+    Q_INVOKABLE bool saveImage(const QUrl &fileUrl)
+    {
+        const QString path = fileUrl.isLocalFile() ? fileUrl.toLocalFile()
+                                                   : fileUrl.toString();
+        if (path.isEmpty()) {
+            m_lastError = QStringLiteral("no file selected");
+            return false;
+        }
+        if (!m_document->image().save(path, "PNG")) {
+            m_lastError = QStringLiteral("cannot write %1").arg(path);
+            qWarning("snip: %s", qUtf8Printable(m_lastError));
+            return false;
+        }
+        m_lastError.clear();
+        return true;
+    }
+
+    Q_INVOKABLE QString lastError() const { return m_lastError; }
+
+private:
+    ImageDocument *m_document;
+    QString m_lastError;
+};
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QStringList args;
+    args.reserve(argc);
+    for (int i = 0; i < argc; ++i)
+        args.append(QString::fromLocal8Bit(argv[i]));
+
+    Options options;
+    if (!parseOptions(args, &options)) {
+        printUsage();
+        return 1;
+    }
+    if (options.help) {
+        printUsage();
+        return 0;
+    }
+
+    if (options.dump) {
+        // The test hook has to work with no display and no GPU.
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    }
+
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setApplicationName(QStringLiteral("snip"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("snip"));
+
+    QImage image;
+    if (!options.inputFile.isEmpty()) {
+        const QString path = QFileInfo(options.inputFile).absoluteFilePath();
+        if (!QFileInfo::exists(path)) {
+            qCritical().noquote() << "snip: no such file:" << options.inputFile;
+            return 1;
+        }
+        image = QImage(path);
+        if (image.isNull()) {
+            qCritical().noquote()
+                << "snip: not a readable image:" << options.inputFile;
+            return 1;
+        }
+    } else {
+        image = imageFromClipboard();
+        if (image.isNull())
+            return 2;
+    }
+
+    ImageDocument document;
+    document.setImage(image);
+
+    QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("doc"),
+                            new ImageDocumentProvider(&document));
+    AppController controller(&document);
+    engine.rootContext()->setContextProperty(QStringLiteral("document"), &document);
+    engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
+
+    engine.loadFromModule("Snip", "Main");
+    if (engine.rootObjects().isEmpty()) {
+        qCritical("snip: could not create the window");
+        return 1;
+    }
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    if (!window) {
+        qCritical("snip: root object is not a window");
+        return 1;
+    }
+    window->setTitle(QString::fromLatin1(kWindowTitle));
+
+    if (options.dump) {
+        window->resize(1280, 800);
+        window->show();
+
+        bool saved = false;
+        int exitCode = 1;
+        auto writeFrame = [&]() {
+            if (saved)
+                return;
+            saved = true;
+            QImage frame = window->grabWindow();
+            if (frame.isNull()) {
+                qCritical("snip: could not grab the window content");
+                return;
+            }
+            frame.setDevicePixelRatio(1);
+            const QString path = QFileInfo(options.dumpFile).absoluteFilePath();
+            if (!frame.save(path, "PNG")) {
+                qCritical().noquote() << "snip: cannot write" << path;
+                return;
+            }
+            exitCode = 0;
+        };
+
+        // Render at least one frame before grabbing: the image provider is
+        // asked for its image when the scene graph is built.
+        QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                         [&]() { writeFrame(); app.quit(); });
+        QTimer::singleShot(3000, &app, [&]() {
+            qWarning("snip: timed out waiting for the first frame");
+            writeFrame();
+            app.quit();
+        });
+
+        app.exec();
+        return exitCode;
+    }
+
+    window->show();
+
+    // Keep the SUPER+P workflow: the loaded screenshot stays on the clipboard.
+    QString clipboardError;
+    if (!copyImageToClipboard(image, &clipboardError))
+        qWarning("snip: %s", qUtf8Printable(clipboardError));
+
+    // Every capture is kept on disk as well (unless autosave is off).
+    const QString autosaved = autosaveCapture(image);
+    if (!autosaved.isEmpty())
+        qInfo().noquote() << "snip: autosaved" << autosaved;
+
+    return app.exec();
+}
+
+#include "main.moc"
