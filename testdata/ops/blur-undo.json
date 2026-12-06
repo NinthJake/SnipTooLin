@@ -1,0 +1,5 @@
+[
+  {"tool": "blur", "mode": "scramble", "radius": 24, "strength": 12,
+   "points": [[20, 67], [680, 67]]},
+  {"tool": "undo"}
+]

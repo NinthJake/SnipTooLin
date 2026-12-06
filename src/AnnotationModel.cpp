@@ -1,9 +1,8 @@
 #include "AnnotationModel.h"
 
-#include <QJsonObject>
-#include <QJsonValue>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPen>
 #include <QtMath>
 
@@ -104,6 +103,8 @@ void drawAnnotation(QPainter &painter, const Annotation &annotation)
         drawShape(painter, annotation);
         return;
     }
+    if (annotation.tool == Annotation::Tool::Blur)
+        return; // redactions are baked into the base image, never drawn here
 
     QColor color = annotation.color;
     if (annotation.tool == Annotation::Tool::Highlight) {
@@ -137,6 +138,31 @@ void drawAnnotation(QPainter &painter, const Annotation &annotation)
     painter.drawPath(strokePath(annotation.points));
 }
 
+// Block pixelation: down/up with nearest sampling gives hard blocks, the
+// strongest way to destroy text.
+QImage pixelated(const QImage &source, int block)
+{
+    const int width = qMax(1, source.width() / block);
+    const int height = qMax(1, source.height() / block);
+    const QImage small = source.scaled(width, height, Qt::IgnoreAspectRatio,
+                                       Qt::FastTransformation);
+    return small.scaled(source.size(), Qt::IgnoreAspectRatio,
+                        Qt::FastTransformation);
+}
+
+// Wide, gaussian-ish blur without a per-pixel convolution: resample down and
+// back up smoothly. Cheap enough for the live preview on a 4K image.
+QImage blurred(const QImage &source, int radius)
+{
+    const int factor = qBound(2, radius, 32);
+    const int width = qMax(1, source.width() / factor);
+    const int height = qMax(1, source.height() / factor);
+    const QImage small = source.scaled(width, height, Qt::IgnoreAspectRatio,
+                                       Qt::SmoothTransformation);
+    return small.scaled(source.size(), Qt::IgnoreAspectRatio,
+                        Qt::SmoothTransformation);
+}
+
 } // namespace
 
 QString Annotation::toolName(Tool tool)
@@ -148,6 +174,8 @@ QString Annotation::toolName(Tool tool)
         return QStringLiteral("highlight");
     case Tool::Shape:
         return QStringLiteral("shape");
+    case Tool::Blur:
+        return QStringLiteral("blur");
     }
     return {};
 }
@@ -164,6 +192,10 @@ bool Annotation::toolFromName(const QString &name, Tool *tool)
     }
     if (name == QLatin1String("shape")) {
         *tool = Tool::Shape;
+        return true;
+    }
+    if (name == QLatin1String("blur")) {
+        *tool = Tool::Blur;
         return true;
     }
     return false;
@@ -184,6 +216,17 @@ QString Annotation::shapeName(ShapeKind kind)
     return {};
 }
 
+QString Annotation::blurModeName(BlurMode mode)
+{
+    switch (mode) {
+    case BlurMode::Gaussian:
+        return QStringLiteral("blur");
+    case BlurMode::Scramble:
+        return QStringLiteral("scramble");
+    }
+    return {};
+}
+
 bool Annotation::shapeFromName(const QString &name, ShapeKind *kind)
 {
     for (const ShapeKind candidate : {ShapeKind::Rect, ShapeKind::Ellipse,
@@ -196,30 +239,69 @@ bool Annotation::shapeFromName(const QString &name, ShapeKind *kind)
     return false;
 }
 
+bool Annotation::blurModeFromName(const QString &name, BlurMode *mode)
+{
+    if (name == QLatin1String("blur")) {
+        *mode = BlurMode::Gaussian;
+        return true;
+    }
+    if (name == QLatin1String("scramble")) {
+        *mode = BlurMode::Scramble;
+        return true;
+    }
+    return false;
+}
+
 AnnotationModel::AnnotationModel(QObject *parent)
     : QObject(parent)
 {
+}
+
+void AnnotationModel::setAnnotations(const QVector<Annotation> &annotations)
+{
+    m_annotations = annotations;
+}
+
+void AnnotationModel::appendAnnotation(const Annotation &annotation)
+{
+    m_annotations.append(annotation);
 }
 
 void AnnotationModel::beginStroke(const QString &tool, const QString &color,
                                   qreal width, qreal x, qreal y)
 {
     Annotation::Tool parsedTool = Annotation::Tool::Pen;
-    if (!Annotation::toolFromName(tool, &parsedTool))
+    if (!Annotation::toolFromName(tool, &parsedTool)
+        || parsedTool == Annotation::Tool::Blur) {
         return;
+    }
 
     QColor parsedColor(color);
-    if (!parsedColor.isValid()) {
-        parsedColor = parsedTool == Annotation::Tool::Highlight
-                          ? QColor(QStringLiteral("#ffeb3b"))
-                          : QColor(QStringLiteral("#ff0000"));
-    }
+    if (!parsedColor.isValid())
+        parsedColor = Qt::red;
 
     m_active = Annotation();
     m_active.tool = parsedTool;
     m_active.color = parsedColor;
     m_active.width = qMax<qreal>(0.5, width);
     m_active.points = {QPointF(x, y)};
+    m_drawing = true;
+    emit strokeChanged();
+}
+
+void AnnotationModel::beginBlurStroke(const QString &mode, qreal diameter,
+                                      int strength, qreal x, qreal y)
+{
+    Annotation::BlurMode parsedMode = Annotation::BlurMode::Gaussian;
+    if (!Annotation::blurModeFromName(mode, &parsedMode))
+        parsedMode = Annotation::BlurMode::Gaussian;
+
+    m_active = Annotation{};
+    m_active.tool = Annotation::Tool::Blur;
+    m_active.blurMode = parsedMode;
+    m_active.width = qBound<qreal>(8.0, diameter, 200.0);
+    m_active.strength = qBound(1, strength, 64);
+    m_active.points.append(QPointF(x, y));
     m_drawing = true;
     emit strokeChanged();
 }
@@ -276,7 +358,7 @@ void AnnotationModel::endStroke()
                && finished.points.first() != finished.points.last();
     }
     if (keep)
-        commit(finished);
+        emit strokeFinished(finished);
     emit strokeChanged();
 }
 
@@ -289,57 +371,6 @@ void AnnotationModel::cancelStroke()
     emit strokeChanged();
 }
 
-void AnnotationModel::setDefaults(const QColor &penColor, qreal penWidth,
-                                  const QColor &highlightColor,
-                                  qreal highlightWidth)
-{
-    m_defaultPenColor = penColor;
-    m_defaultPenWidth = penWidth;
-    m_defaultHighlightColor = highlightColor;
-    m_defaultHighlightWidth = highlightWidth;
-}
-
-void AnnotationModel::addAnnotation(const Annotation &annotation)
-{
-    if (annotation.points.isEmpty())
-        return;
-    commit(annotation);
-}
-
-void AnnotationModel::commit(const Annotation &annotation)
-{
-    m_undo.append(m_annotations);
-    if (m_undo.size() > kMaxUndoDepth)
-        m_undo.removeFirst();
-    m_redo.clear();
-    m_annotations.append(annotation);
-    emit changed();
-}
-
-void AnnotationModel::undo()
-{
-    if (m_drawing) {
-        cancelStroke();
-        return;
-    }
-    if (m_undo.isEmpty())
-        return;
-    m_redo.append(m_annotations);
-    m_annotations = m_undo.takeLast();
-    emit changed();
-}
-
-void AnnotationModel::redo()
-{
-    if (m_drawing)
-        return;
-    if (m_redo.isEmpty())
-        return;
-    m_undo.append(m_annotations);
-    m_annotations = m_redo.takeLast();
-    emit changed();
-}
-
 QImage AnnotationModel::renderFinished(const QImage &base) const
 {
     QImage canvas = base.convertToFormat(QImage::Format_ARGB32_Premultiplied);
@@ -350,14 +381,6 @@ QImage AnnotationModel::renderFinished(const QImage &base) const
     return canvas;
 }
 
-QImage AnnotationModel::render(const QImage &base) const
-{
-    QImage canvas = renderFinished(base);
-    if (m_drawing)
-        drawStroke(canvas, m_active);
-    return canvas;
-}
-
 void AnnotationModel::drawStroke(QImage &canvas, const Annotation &annotation)
 {
     QPainter painter(&canvas);
@@ -365,135 +388,41 @@ void AnnotationModel::drawStroke(QImage &canvas, const Annotation &annotation)
     drawAnnotation(painter, annotation);
 }
 
-bool AnnotationModel::applyScript(const QJsonArray &ops, QString *error)
+void AnnotationModel::applyRedaction(QImage &canvas, const Annotation &annotation)
 {
-    for (int index = 0; index < ops.size(); ++index) {
-        const QJsonValue value = ops.at(index);
-        if (!value.isObject()) {
-            *error = QStringLiteral("op %1 is not a JSON object").arg(index + 1);
-            return false;
-        }
-        const QJsonObject op = value.toObject();
-        const QString toolName = op.value(QStringLiteral("tool")).toString();
-        if (toolName == QLatin1String("undo")) {
-            undo();
-            continue;
-        }
-        if (toolName == QLatin1String("redo")) {
-            redo();
-            continue;
-        }
-        if (toolName == QLatin1String("shape")) {
-            Annotation shape;
-            shape.tool = Annotation::Tool::Shape;
-            const QString kindName = op.value(QStringLiteral("kind")).toString();
-            if (!Annotation::shapeFromName(kindName, &shape.shapeKind)) {
-                *error = QStringLiteral(
-                             "op %1: kind must be rect, ellipse, arrow or line")
-                             .arg(index + 1);
-                return false;
-            }
-            const QJsonValue x0 = op.value(QStringLiteral("x0"));
-            const QJsonValue y0 = op.value(QStringLiteral("y0"));
-            const QJsonValue x1 = op.value(QStringLiteral("x1"));
-            const QJsonValue y1 = op.value(QStringLiteral("y1"));
-            if (!x0.isDouble() || !y0.isDouble() || !x1.isDouble() || !y1.isDouble()) {
-                *error = QStringLiteral("op %1: shape needs numeric x0, y0, x1, y1")
-                             .arg(index + 1);
-                return false;
-            }
-            shape.points = {QPointF(x0.toDouble(), y0.toDouble()),
-                            QPointF(x1.toDouble(), y1.toDouble())};
 
-            const QColor stroke(op.value(QStringLiteral("stroke")).toString());
-            if (!stroke.isValid()) {
-                *error = QStringLiteral("op %1: needs a stroke colour")
-                             .arg(index + 1);
-                return false;
-            }
-            shape.color = stroke;
-
-            const qreal strokeWidth =
-                op.value(QStringLiteral("strokeWidth")).toDouble(3.0);
-            const bool lineLike = shape.shapeKind == Annotation::ShapeKind::Line
-                                  || shape.shapeKind == Annotation::ShapeKind::Arrow;
-            if (!qIsFinite(strokeWidth) || strokeWidth < 0.0 || strokeWidth > 16.0
-                || (lineLike && strokeWidth <= 0.0)) {
-                *error = QStringLiteral("op %1: strokeWidth must be 0-16 "
-                                        "(positive for line/arrow)")
-                             .arg(index + 1);
-                return false;
-            }
-            shape.width = strokeWidth;
-
-            const QJsonValue fillValue = op.value(QStringLiteral("fill"));
-            if (!fillValue.isNull() && !fillValue.isUndefined()) {
-                const QColor fill(fillValue.toString());
-                if (!fill.isValid()) {
-                    *error = QStringLiteral("op %1: fill must be a colour or null")
-                                 .arg(index + 1);
-                    return false;
-                }
-                shape.fill = fill;
-            }
-            addAnnotation(shape);
-            continue;
-        }
-
-        Annotation annotation;
-        if (!Annotation::toolFromName(toolName, &annotation.tool)) {
-            *error = QStringLiteral("op %1: unknown tool \"%2\"")
-                         .arg(index + 1)
-                         .arg(toolName);
-            return false;
-        }
-
-        const bool highlight = annotation.tool == Annotation::Tool::Highlight;
-        QColor color = QColor(op.value(QStringLiteral("color")).toString());
-        if (!color.isValid())
-            color = highlight ? m_defaultHighlightColor : m_defaultPenColor;
-        if (!color.isValid()) {
-            *error = QStringLiteral("op %1: needs a colour").arg(index + 1);
-            return false;
-        }
-        annotation.color = color;
-
-        const qreal defaultWidth =
-            highlight ? m_defaultHighlightWidth : m_defaultPenWidth;
-        const qreal width = op.value(QStringLiteral("width")).toDouble(defaultWidth);
-        if (!qIsFinite(width) || width <= 0.0) {
-            *error = QStringLiteral("op %1: width must be a positive number")
-                         .arg(index + 1);
-            return false;
-        }
-        annotation.width = width;
-
-        const QJsonValue pointsValue = op.value(QStringLiteral("points"));
-        if (!pointsValue.isArray()) {
-            *error = QStringLiteral("op %1: points must be an array of [x, y] pairs")
-                         .arg(index + 1);
-            return false;
-        }
-        const QJsonArray points = pointsValue.toArray();
-        if (points.isEmpty()) {
-            *error = QStringLiteral("op %1: needs at least one point").arg(index + 1);
-            return false;
-        }
-        for (int i = 0; i < points.size(); ++i) {
-            const QJsonValue pointValue = points.at(i);
-            const QJsonArray point = pointValue.toArray();
-            if (!pointValue.isArray() || point.size() < 2
-                || !point.at(0).isDouble() || !point.at(1).isDouble()) {
-                *error = QStringLiteral("op %1: point %2 is not [x, y]")
-                             .arg(index + 1)
-                             .arg(i + 1);
-                return false;
-            }
-            annotation.points.append(
-                QPointF(point.at(0).toDouble(), point.at(1).toDouble()));
-        }
-
-        addAnnotation(annotation);
+    // The brush is the stroke thickened to its width, so fast pointer samples
+    // leave no gaps and the edge is exactly the brush outline.
+    QPainterPath area;
+    const qreal width = qMax<qreal>(2.0, annotation.width);
+    if (annotation.points.size() == 1) {
+        area.addEllipse(annotation.points.first(), width / 2.0, width / 2.0);
+    } else {
+        QPainterPathStroker stroker;
+        stroker.setWidth(width);
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        area = stroker.createStroke(strokePath(annotation.points));
     }
-    return true;
+
+    QRect bounds = area.boundingRect().toAlignedRect().adjusted(-2, -2, 2, 2);
+    bounds = bounds.intersected(canvas.rect());
+    if (bounds.isEmpty())
+        return;
+
+    const QImage crop = canvas.copy(bounds);
+    const int strength = qMax(1, annotation.strength);
+    // Scramble's block size is the strength itself. A gaussian blur widens
+    // with the brush as well, so a large brush hides text even below the
+    // strength floor that would be enough for a small one.
+    const int blurRadius = qMax(strength, qRound(width / 8.0));
+    const QImage effect = annotation.blurMode == Annotation::BlurMode::Scramble
+                              ? pixelated(crop, strength)
+                              : blurred(crop, blurRadius);
+
+    QPainter painter(&canvas);
+    // A hard clip keeps every pixel outside the brush exactly as it was, so a
+    // redaction never bleeds past its radius.
+    painter.setClipPath(area);
+    painter.drawImage(bounds.topLeft(), effect);
 }

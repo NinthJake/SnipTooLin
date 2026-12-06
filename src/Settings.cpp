@@ -147,9 +147,9 @@ Settings::Settings(QObject *parent)
                                   kDefaultHighlightColor);
     m_highlightWidth = parseIntValue(read(kHighlightWidthKey, 18), 18,
                                      minBrushWidth, maxBrushWidth);
-    m_blurMode = read(kBlurModeKey, QStringLiteral("blur")).toString().trimmed().toLower();
+    m_blurMode = read(kBlurModeKey, QStringLiteral("scramble")).toString().trimmed().toLower();
     if (!isBlurMode(m_blurMode))
-        m_blurMode = QStringLiteral("blur");
+        m_blurMode = QStringLiteral("scramble");
     m_blurStrength = parseIntValue(read(kBlurStrengthKey, 12), 12,
                                    minBlurStrength, maxBlurStrength);
 

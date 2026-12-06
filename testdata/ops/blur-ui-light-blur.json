@@ -1,0 +1,6 @@
+[
+  {"tool": "blur", "mode": "blur", "radius": 24, "strength": 12,
+   "points": [[20, 67], [680, 67]]},
+  {"tool": "blur", "mode": "blur", "radius": 24, "strength": 12,
+   "points": [[20, 135], [590, 135]]}
+]

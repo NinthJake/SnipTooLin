@@ -1,0 +1,6 @@
+[
+  {"tool": "highlight", "width": 18, "points": [[20, 67], [680, 67]]},
+  {"tool": "pen", "color": "#000000", "width": 6, "points": [[40, 60], [680, 60]]},
+  {"tool": "blur", "mode": "scramble", "radius": 24, "strength": 12,
+   "points": [[20, 67], [680, 67]]}
+]

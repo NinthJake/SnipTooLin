@@ -5,15 +5,16 @@
 #include <QString>
 #include <QVector>
 
-// One mark on the image. Points and width are in image pixels, so a stroke
-// looks the same at any window size. T5/T6 extend this with their own fields.
+// One mark on the image. Points and sizes are in image pixels, so a mark
+// looks the same at any window size.
 struct Annotation
 {
     enum class Tool {
         Pen,
         Highlight,
         Shape,
-        // Blur and Text are added by the later tool tasks.
+        Blur, // redaction brush; never stored above the image, see below
+        // Text is added by the later tool task.
     };
 
     enum class ShapeKind {
@@ -23,6 +24,11 @@ struct Annotation
         Line,
     };
 
+    enum class BlurMode {
+        Gaussian,
+        Scramble,
+    };
+
     Tool tool = Tool::Pen;
     QColor color = Qt::red;   // stroke colour (pen/highlight too)
     qreal width = 4.0;        // stroke/outline width; 0 = no outline for shapes
@@ -30,8 +36,13 @@ struct Annotation
     ShapeKind shapeKind = ShapeKind::Rect;
     QColor fill;              // shape interior; invalid = transparent
 
+    int strength = 0;         // blur radius / scramble block size
+    BlurMode blurMode = BlurMode::Gaussian;
+
     static QString toolName(Tool tool);
     static bool toolFromName(const QString &name, Tool *tool);
     static QString shapeName(ShapeKind kind);
     static bool shapeFromName(const QString &name, ShapeKind *kind);
+    static QString blurModeName(BlurMode mode);
+    static bool blurModeFromName(const QString &name, BlurMode *mode);
 };

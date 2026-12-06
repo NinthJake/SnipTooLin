@@ -3,26 +3,24 @@
 #include "Annotation.h"
 
 #include <QImage>
-#include <QJsonArray>
 #include <QObject>
 #include <QString>
 #include <QVector>
 
-// The annotation stack above the base image: finished strokes, the stroke
-// being drawn right now, and the undo/redo history (one step per stroke).
+// The annotations above the base image: pen and highlighter strokes plus the
+// stroke being drawn right now. History and redaction baking live in
+// ImageDocument, because a redaction changes the base image itself.
 class AnnotationModel : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
-    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     Q_PROPERTY(bool drawing READ isDrawing NOTIFY strokeChanged)
 
 public:
     explicit AnnotationModel(QObject *parent = nullptr);
 
     const QVector<Annotation> &annotations() const { return m_annotations; }
-    bool canUndo() const { return !m_undo.isEmpty(); }
-    bool canRedo() const { return !m_redo.isEmpty(); }
+    void setAnnotations(const QVector<Annotation> &annotations);
+    void appendAnnotation(const Annotation &annotation);
 
     bool isDrawing() const { return m_drawing; }
     const Annotation &activeStroke() const { return m_active; }
@@ -30,6 +28,8 @@ public:
     // Live input from QML. Coordinates are image pixels.
     Q_INVOKABLE void beginStroke(const QString &tool, const QString &color,
                                  qreal width, qreal x, qreal y);
+    Q_INVOKABLE void beginBlurStroke(const QString &mode, qreal diameter,
+                                     int strength, qreal x, qreal y);
     Q_INVOKABLE void appendStrokePoint(qreal x, qreal y);
     // Shapes: drag bounds in image pixels; width 0 means no outline, an empty
     // fill colour means transparent. endStroke()/cancelStroke() finish them.
@@ -39,42 +39,23 @@ public:
     Q_INVOKABLE void updateShape(qreal x0, qreal y0, qreal x1, qreal y1);
     Q_INVOKABLE void endStroke();
     Q_INVOKABLE void cancelStroke();
-    Q_INVOKABLE void undo();
-    Q_INVOKABLE void redo();
 
-    // One finished annotation == one undo step (used by --script too).
-    void addAnnotation(const Annotation &annotation);
-
-    // Defaults for --script ops that omit colour or width. The application
-    // passes the values from its settings store; the model hardcodes none.
-    void setDefaults(const QColor &penColor, qreal penWidth,
-                     const QColor &highlightColor, qreal highlightWidth);
-
-    // Composes the image for display/export, and the pieces of that used by
-    // the live-stroke cache in ImageDocument.
-    QImage render(const QImage &base) const;
+    // Composed image of base + finished annotations.
     QImage renderFinished(const QImage &base) const;
+    // Draws one pen/highlighter annotation onto a composed image.
     static void drawStroke(QImage &canvas, const Annotation &annotation);
-
-    // Runs a --script op list; stops at the first invalid op with a message.
-    bool applyScript(const QJsonArray &ops, QString *error);
+    // Blurs/scrambles the stroke area of the composite in place. Used for the
+    // live preview and, on commit, to bake the redaction into a new base.
+    static void applyRedaction(QImage &canvas, const Annotation &annotation);
 
 signals:
-    void changed();       // finished annotations or undo state changed
-    void strokeChanged(); // live stroke began, grew, ended or was cancelled
+    void strokeChanged();
+    // A stroke just finished; the document decides whether it becomes an
+    // annotation or bakes into the image (blur).
+    void strokeFinished(const Annotation &stroke);
 
 private:
-    void commit(const Annotation &annotation);
-
     QVector<Annotation> m_annotations;
-    QVector<QVector<Annotation>> m_undo;
-    QVector<QVector<Annotation>> m_redo;
     Annotation m_active;
     bool m_drawing = false;
-    QColor m_defaultPenColor;
-    QColor m_defaultHighlightColor;
-    qreal m_defaultPenWidth = 0;
-    qreal m_defaultHighlightWidth = 0;
-
-    static constexpr int kMaxUndoDepth = 50;
 };

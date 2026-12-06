@@ -23,12 +23,16 @@ operation:
  "points": [[20, 20], [50, 50], [200, 200]]}
 ```
 
-- `tool`: `pen`, `highlight`, `shape`, or `undo` (undoes the previous op);
-  unknown tools are an error.
+- `tool`: `pen`, `highlight`, `shape`, `blur`, `undo` (undoes the previous op)
+  or `redo`; unknown tools are an error.
 - `color`: any `#rgb`/`#rrggbb` value. Pen strokes are opaque; the
   highlighter is always 35 % alpha and multiplied over the image.
 - `width`: stroke width in **image** pixels. Omitted `color`/`width` use the
   settings store's pen/highlighter values (`snip.ini`), not a literal here.
+- `blur` ops: `mode` (`blur` or `scramble`), `radius` (brush radius in image
+  px, the brush is twice as wide) and `strength` (gaussian radius or scramble
+  block size). All three are optional; mode and strength fall back to the
+  settings store, radius to 24.
 - `points`: array of `[x, y]` image pixel coordinates, at least one.
   A single point draws a dot, more points get the same smoothing as the UI.
 
@@ -68,6 +72,14 @@ The shipped ops:
 - `highlight.json` — two highlighter bands over the text fixture.
 - `width24.json` — a white 24 px pen stroke through the green quadrant, for
   measuring the width in image pixels.
+- `blur-ui-light-scramble.json`, `blur-ui-light-blur.json` — redact both text
+  lines of `ocr/ui-light.png`, one with each blur mode.
+- `highlight-over-text.json` — only a highlight over the first line; the
+  checker uses it to prove a highlight does not hide text by itself.
+- `ink-over-text.json` — a highlighter and a pen stroke over the first line.
+- `blur-over-ink.json` — the same ink, then a scramble stroke over it; proves
+  the bake rule (the text must disappear although ink was above it).
+- `blur-undo.json` — a scramble stroke, then undo.
 
 ## `check-t4.sh`
 
@@ -109,6 +121,24 @@ then runs the six shape ops and checks: filled rectangle corners and the four
 ellipse bounding-box corners untouched, arrow shaft and head, straight line,
 undo, and invalid ops (bad kind, zero-width line, bad fill, missing
 coordinates/stroke) failing with a message.
+
+## `check-t6.sh`
+
+```sh
+testdata/check-t6.sh ./build/snip
+```
+
+Redaction checks on `ocr/ui-light.png`, using ImageMagick and `snip --ocr`:
+
+- the unredacted dump is readable; scramble and blur dumps return none of the
+  original words to OCR;
+- a highlight alone leaves the text readable, so the bake check means
+  something; after redacting over highlight and pen, line 1 is gone and line 2
+  is still readable;
+- the image above, below and beside the stroke is pixel-identical to the
+  unedited dump; the options bar and tool strip are unchanged;
+- undo after a redaction restores the image rectangle exactly (the header
+  differs because Redo becomes enabled; only the image is compared).
 
 ## Interactive checks
 

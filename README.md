@@ -45,18 +45,22 @@ no clipboard write, nothing saved to disk.
 
 ## Drawing tools
 
-The tool strip has the pen, highlighter and shape tools; blur and text are
-placeholders.
+The tool strip has the pen, highlighter, shape, blur and text tools.
 
 - **Pen** — freehand, opaque, round caps, 8 preset colours plus a custom
   colour dialog, width 1–64 image pixels.
 - **Highlighter** — same geometry, flat caps, composited with *multiply* at
   35 % alpha, so text under it stays readable.
+- **Blur / Scramble** — redaction brush, 8–200 image px, mode and strength
+  from the settings store. Scramble pixelates in blocks (the strong option),
+  blur smears with a kernel that widens with the brush. Committing a stroke
+  bakes the current composite into the new base before redacting it, so a pen
+  stroke or highlight above the secret cannot survive.
 
-The colour and width of both tools come from the settings store (the options
-bar edits the same values as the settings dialog). Widths and stroke points are
-stored in **image** pixels, so a stroke looks the same however the window is
-scaled. One finished stroke is one undo step
+The colour and width of the pen/highlighter come from the settings store (the
+options bar edits the same values as the settings dialog). Sizes and stroke
+points are stored in **image** pixels, so a stroke looks the same however the
+window is scaled. One finished stroke is one undo step
 (Undo/Redo in the header, Ctrl+Z / Ctrl+Shift+Z); Esc cancels a stroke in
 progress and only closes the window when none is active.
 
@@ -108,9 +112,15 @@ image, with coordinates in image pixels:
   {"tool": "pen", "color": "#ff0000", "width": 8,
    "points": [[20, 20], [50, 50], [200, 200]]},
   {"tool": "highlight", "width": 18, "points": [[20, 50], [460, 50]]},
+  {"tool": "blur", "mode": "scramble", "radius": 24, "strength": 12,
+   "points": [[20, 67], [680, 67]]},
   {"tool": "undo"}
 ]
 ```
+
+For `blur`, `radius` is the brush radius in image pixels (the brush is twice
+that wide) and `strength` the gaussian radius or scramble block size; omitted
+fields fall back to the settings store (`blur/strength`, `blur/mode`).
 
 `testdata/README.md` documents the format and `testdata/check-t4.sh` runs the
 headless checks for the drawing tools.
@@ -161,8 +171,8 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
 ## Layout
 
 - `src/main.cpp` — CLI parsing, image loading, clipboard and autosave I/O.
-- `src/ImageDocument.{h,cpp}` — the base image, its image provider URL, and the
-  undo/redo stack (API only, no tool uses it yet).
+- `src/ImageDocument.{h,cpp}` — the base image, the image provider URL, the
+  undo/redo history and the redaction bake (see `commitAnnotation`).
 - `src/OcrEngine.{h,cpp}` — tesseract via QProcess: plain text, word boxes,
   preprocessing.
 - `src/OcrController.{h,cpp}` — runs OCR off the GUI thread for the QML panel.
@@ -171,14 +181,16 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
   `itemPoint(ix, iy)` mapping between item and image pixels, the pen strokes,
   the OCR region drag and the word-box overlay.
 - `src/Annotation.h`, `src/AnnotationModel.{h,cpp}` — the annotation stack
-  (pen/highlighter strokes), the undo history and the compositor.
+  (pen/highlighter strokes, shapes), the compositor and the blur/scramble
+  effect.
 - `src/Settings.{h,cpp}` — the settings store behind the dialog and `--config-*`.
 - `qml/OcrPanel.qml` — the text panel on the right.
 - `qml/ToolBar.qml`, `qml/ToolStrip.qml` — header and left tool strip.
-- `qml/ToolOptions.qml` — colour swatches, custom colour and width slider.
+- `qml/ToolOptions.qml` — colour/width, shape and blur controls.
 - `testdata/sample.png` — 256×256 four-quadrant image for the dump test.
-- `testdata/ops/`, `testdata/check-t4.sh` — scripted drawing ops and the
-  headless checks for the tools.
+- `testdata/ops/`, `testdata/check-t4.sh`, `testdata/check-t5.sh`,
+  `testdata/check-t6.sh` — scripted operations and the headless checks for the
+  tools, shapes and redaction.
 - `tests/ocr/test.sh` — OCR CLI, panel round trip and timing checks.
 
 ## Capture
@@ -244,7 +256,7 @@ written as you make them and apply to the next capture, no restart needed.
 | `pen/width` | `4` | pen width, 1-64 |
 | `highlight/color` | `#ffd60a` | highlighter colour |
 | `highlight/width` | `18` | highlighter width, 1-64 |
-| `blur/mode` | `blur` | `blur` or `scramble` |
+| `blur/mode` | `scramble` | `blur` or `scramble` |
 | `blur/strength` | `12` | blur strength, 1-64 |
 
 No file is written until a setting changes. Missing keys use the defaults; a
