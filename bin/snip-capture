@@ -34,37 +34,59 @@ cleanup() { rm -f -- "$tmp"; }
 trap cleanup EXIT INT TERM
 # `exec` below replaces this shell and skips the trap, so snip receives the file.
 
-case $mode in
-    area)
-        # slurp prints "<x>,<y> <w>x<h>" in compositor layout coordinates, which
-        # is also what grim -g takes — including negative origins. Pass it on
-        # untouched (quoted: the geometry contains a space).
-        geometry=$(slurp) || exit 0     # Esc / cancel: exit quietly
-        [ -n "$geometry" ] || exit 0
-        # The region's origin tells the editor which output to open on.
-        origin=${geometry%% *}
-        # -s 1 pins the output image to the layout-coordinate size the user
-        # selected; grim's default is the largest scale of any output, which
-        # would enlarge 1x areas on a mixed-DPI layout. See README.
-        grim -s 1 -g "$geometry" -- "$tmp" || {
-            echo "snip-capture: grim failed to capture $geometry" >&2
-            exit 1
-        }
-        ;;
-    output)
-        grim -s 1 -- "$tmp" || {
-            echo "snip-capture: grim failed to capture the outputs" >&2
-            exit 1
-        }
-        # A full capture spans the layout's bounding box; its origin is the
-        # top-left of the leftmost/topmost output.
-        if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-            origin=$(hyprctl monitors -j 2>/dev/null \
-                | jq -r 'if length > 0 then "\(map(.x)|min),\(map(.y)|min)" else empty end' \
-                || true)
-        fi
-        ;;
-esac
+# Test hook: use an existing image instead of grim/slurp, so the capture path
+# can be exercised without a compositor. SNIP_CAPTURE_SOURCE=file:/path.png
+if [ -n "${SNIP_CAPTURE_SOURCE:-}" ]; then
+    case $SNIP_CAPTURE_SOURCE in
+        file:*)
+            source=${SNIP_CAPTURE_SOURCE#file:}
+            if [ ! -f "$source" ]; then
+                echo "snip-capture: source file not found: $source" >&2
+                exit 1
+            fi
+            cp -- "$source" "$tmp" || {
+                echo "snip-capture: cannot read $source" >&2
+                exit 1
+            }
+            ;;
+        *)
+            echo "snip-capture: SNIP_CAPTURE_SOURCE must be file:<path>" >&2
+            exit 2
+            ;;
+    esac
+else
+    case $mode in
+        area)
+            # slurp prints "<x>,<y> <w>x<h>" in compositor layout coordinates, which
+            # is also what grim -g takes — including negative origins. Pass it on
+            # untouched (quoted: the geometry contains a space).
+            geometry=$(slurp) || exit 0     # Esc / cancel: exit quietly
+            [ -n "$geometry" ] || exit 0
+            # The region's origin tells the editor which output to open on.
+            origin=${geometry%% *}
+            # -s 1 pins the output image to the layout-coordinate size the user
+            # selected; grim's default is the largest scale of any output, which
+            # would enlarge 1x areas on a mixed-DPI layout. See README.
+            grim -s 1 -g "$geometry" -- "$tmp" || {
+                echo "snip-capture: grim failed to capture $geometry" >&2
+                exit 1
+            }
+            ;;
+        output)
+            grim -s 1 -- "$tmp" || {
+                echo "snip-capture: grim failed to capture the outputs" >&2
+                exit 1
+            }
+            # A full capture spans the layout's bounding box; its origin is the
+            # top-left of the leftmost/topmost output.
+            if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+                origin=$(hyprctl monitors -j 2>/dev/null \
+                    | jq -r 'if length > 0 then "\(map(.x)|min),\(map(.y)|min)" else empty end' \
+                    || true)
+            fi
+            ;;
+    esac
+fi
 
 # Prefer a snip next to this script (install.sh puts both in the same folder),
 # then whatever is on PATH; SNIP= overrides both (handy for tests).

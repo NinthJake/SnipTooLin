@@ -82,3 +82,7 @@ if(SNIP_BUILD_UI_TESTS)
 endif()
 
 install(TARGETS snip RUNTIME DESTINATION bin)
+install(PROGRAMS bin/snip-capture DESTINATION bin)
+install(FILES share/applications/snip.desktop DESTINATION share/applications)
+install(FILES share/icons/hicolor/scalable/apps/snip.svg
+        DESTINATION share/icons/hicolor/scalable/apps)

@@ -1,0 +1,11 @@
+[
+  {"tool": "pen", "color": "#1e88e5", "width": 6,
+   "points": [[20, 12], [880, 12]]},
+  {"tool": "highlight", "color": "#ffeb3b", "width": 18,
+   "points": [[20, 67], [680, 67]]},
+  {"tool": "shape", "kind": "rect", "x0": 700, "y0": 120,
+   "x1": 840, "y1": 190, "stroke": "#43a047", "strokeWidth": 3,
+   "fill": null},
+  {"tool": "blur", "mode": "scramble", "radius": 24, "strength": 12,
+   "points": [[20, 135], [590, 135]]}
+]

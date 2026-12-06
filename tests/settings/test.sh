@@ -4,7 +4,7 @@
 set -u
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-snip=$repo/build/snip
+snip=${1:-$repo/build/snip}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/snip-settings-test.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 

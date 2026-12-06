@@ -191,17 +191,24 @@ if run_capture "$shimbin:$PATH" 2>/dev/null; then notok "usage (no arg): non-zer
 
 # --- install.sh: idempotent -------------------------------------------------
 inst=$tmp/instrepo
-mkdir -p "$inst/build" "$inst/bin"
+mkdir -p "$inst/build" "$inst/bin" "$inst/share/applications" \
+         "$inst/share/icons/hicolor/scalable/apps"
 cp "$repo/install.sh" "$inst/install.sh"
 cp "$capture" "$inst/bin/snip-capture"
+cp "$repo/share/applications/snip.desktop" "$inst/share/applications/"
+cp "$repo/share/icons/hicolor/scalable/apps/snip.svg" \
+   "$inst/share/icons/hicolor/scalable/apps/"
 printf '#!/bin/sh\necho fake snip\n' > "$inst/build/snip"
 chmod +x "$inst/install.sh" "$inst/build/snip"
 chmod 644 "$inst/bin/snip-capture"
 
 snapshot() {
-    ( cd "$tmp/prefix/bin" 2>/dev/null && for f in snip snip-capture; do
-        printf '%s %s %s\n' "$f" "$(stat -c '%i:%s:%a' -- "$f")" "$(sha256sum -- "$f" | cut -d' ' -f1)"
-    done )
+    ( cd "$tmp/prefix" 2>/dev/null && find bin share -type f -print 2>/dev/null \
+        | sort | while read -r f; do
+            printf '%s %s %s\n' "$f" \
+                "$(stat -c '%i:%s:%a' -- "$f")" \
+                "$(sha256sum -- "$f" | cut -d' ' -f1)"
+        done )
 }
 prefix=$tmp/prefix
 out1=$tmp/install1.log out2=$tmp/install2.log
@@ -214,6 +221,21 @@ fi
 [ -x "$prefix/bin/snip" ] && [ -x "$prefix/bin/snip-capture" ] \
     && ok "install: both files installed executable" \
     || notok "install: both files installed executable"
+[ -f "$prefix/share/applications/snip.desktop" ] \
+    && ok "install: desktop entry installed" \
+    || notok "install: desktop entry installed"
+[ -f "$prefix/share/icons/hicolor/scalable/apps/snip.svg" ] \
+    && ok "install: icon installed" \
+    || notok "install: icon installed"
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    if desktop-file-validate "$prefix/share/applications/snip.desktop" \
+        > "$tmp/desktop.log" 2>&1; then
+        ok "install: desktop entry validates"
+    else
+        notok "install: desktop entry validates"
+        sed 's/^/     | /' "$tmp/desktop.log"
+    fi
+fi
 grep -q 'snip-capture area' "$out1" && grep -q 'snip-capture output' "$out1" \
     && ok "install: prints both bindings" \
     || notok "install: prints both bindings"
@@ -230,6 +252,98 @@ after=$(snapshot)
 [ "$before" = "$after" ] && ok "install: second run changes nothing" \
     || { notok "install: second run changes nothing"; printf '%s\n' "before: $before" "after:  $after"; }
 grep -qi 'error' "$out1" "$out2" && notok "install: no errors in output" || ok "install: no errors in output"
+
+# --- install.sh: refuses a foreign binary ------------------------------------
+foreign=$tmp/foreign
+mkdir -p "$foreign/bin"
+printf '#!/bin/sh\necho another snip\n' > "$foreign/bin/snip"
+chmod +x "$foreign/bin/snip"
+foreign_before=$(sha256sum -- "$foreign/bin/snip")
+if PREFIX=$foreign HOME=$tmp/home "$inst/install.sh" > "$tmp/foreign.log" 2>&1; then
+    notok "foreign binary: install refuses"
+else
+    ok "foreign binary: install refuses"
+fi
+grep -q "was not installed by this script" "$tmp/foreign.log" \
+    && ok "foreign binary: clear message" \
+    || notok "foreign binary: clear message"
+[ "$(sha256sum -- "$foreign/bin/snip")" = "$foreign_before" ] \
+    && ok "foreign binary: left untouched" \
+    || notok "foreign binary: was overwritten"
+[ ! -e "$foreign/share/applications/snip.desktop" ] \
+    && ok "foreign binary: nothing else installed" \
+    || notok "foreign binary: partial install happened"
+if PREFIX=$foreign HOME=$tmp/home "$inst/install.sh" --force \
+    > "$tmp/force.log" 2>&1 \
+    && cmp -s "$inst/build/snip" "$foreign/bin/snip"; then
+    ok "foreign binary: --force replaces it"
+else
+    notok "foreign binary: --force replaces it"
+fi
+
+# --- install.sh: --uninstall removes exactly its files ----------------------
+mkdir -p "$prefix/bin" "$prefix/share/applications"
+printf 'keep me\n' > "$prefix/bin/other-tool"
+printf '[Desktop Entry]\nName=Other\n' > "$prefix/share/applications/other.desktop"
+if PREFIX=$prefix HOME=$tmp/home "$inst/install.sh" --uninstall \
+    > "$tmp/uninstall.log" 2>&1; then
+    ok "uninstall: exits 0"
+else
+    notok "uninstall: exits 0"
+    sed 's/^/     | /' "$tmp/uninstall.log"
+fi
+for f in bin/snip bin/snip-capture share/applications/snip.desktop \
+         share/icons/hicolor/scalable/apps/snip.svg share/snip/manifest; do
+    [ ! -e "$prefix/$f" ] && ok "uninstall: removed $f" \
+                          || notok "uninstall: left $f behind"
+done
+grep -q "removed $prefix/bin/snip" "$tmp/uninstall.log" \
+    && ok "uninstall: prints what it removed" \
+    || notok "uninstall: prints what it removed"
+[ -f "$prefix/bin/other-tool" ] && [ -f "$prefix/share/applications/other.desktop" ] \
+    && ok "uninstall: unrelated files kept" \
+    || notok "uninstall: unrelated files removed"
+if PREFIX=$prefix HOME=$tmp/home "$inst/install.sh" --uninstall \
+    > "$tmp/uninstall2.log" 2>&1; then
+    ok "uninstall: second run is a no-op"
+else
+    notok "uninstall: second run is a no-op"
+fi
+
+# A file replaced after the install is kept by --uninstall: it no longer
+# belongs to the script even though its path is in the manifest.
+changed=$tmp/changed-prefix
+if PREFIX=$changed HOME=$tmp/home "$inst/install.sh" > /dev/null 2>&1; then
+    printf '#!/bin/sh\necho foreign-keep\n' > "$changed/bin/snip"
+    PREFIX=$changed HOME=$tmp/home "$inst/install.sh" --uninstall \
+        > "$tmp/uninstall-changed.log" 2>&1
+    grep -q foreign-keep "$changed/bin/snip" 2>/dev/null \
+        && ok "uninstall: changed file kept" \
+        || notok "uninstall: changed file deleted"
+    grep -q "kept $changed/bin/snip" "$tmp/uninstall-changed.log" \
+        && ok "uninstall: says it kept the changed file" \
+        || notok "uninstall: no message about the changed file"
+    [ -f "$changed/share/snip/manifest" ] \
+        && ok "uninstall: manifest kept for a later attempt" \
+        || notok "uninstall: manifest removed despite kept file"
+    [ ! -e "$changed/bin/snip-capture" ] \
+        && ok "uninstall: unchanged files still removed" \
+        || notok "uninstall: unchanged file left behind"
+else
+    notok "uninstall: changed file kept (install failed)"
+fi
+
+# A prefix that held only snip is removed entirely (rmdir is non-destructive,
+# so ~/.local with other programs survives).
+solo=$tmp/solo-prefix
+if PREFIX=$solo HOME=$tmp/home "$inst/install.sh" > /dev/null 2>&1 \
+    && [ -d "$solo" ]; then
+    PREFIX=$solo HOME=$tmp/home "$inst/install.sh" --uninstall > /dev/null 2>&1
+    [ ! -e "$solo" ] && ok "uninstall: empty prefix removed" \
+                      || notok "uninstall: empty prefix left behind"
+else
+    notok "uninstall: empty prefix removed (install failed)"
+fi
 
 # --- install.sh: default prefix is ~/.local ---------------------------------
 home2=$tmp/home2
