@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Snip
+GenericName=Screenshot Editor
+Comment=Annotate screenshots and extract their text
+Exec=snip
+Icon=snip
+Terminal=false
+NoDisplay=false
+Categories=Graphics;
+Keywords=screenshot;capture;annotate;ocr;text;
+StartupNotify=true
