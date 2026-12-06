@@ -1,0 +1,6 @@
+[
+  {"tool": "highlight", "color": "#ffeb3b", "width": 18,
+   "points": [[20, 50], [460, 50]]},
+  {"tool": "highlight", "width": 18,
+   "points": [[20, 110], [300, 110]]}
+]

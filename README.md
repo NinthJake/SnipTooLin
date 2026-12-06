@@ -43,6 +43,22 @@ Only a capture has side effects:
 `snip image.png` without the flag opens an existing file and changes nothing:
 no clipboard write, nothing saved to disk.
 
+## Drawing tools
+
+The tool strip has two working tools; the other three are placeholders.
+
+- **Pen** — freehand, opaque, round caps, 8 preset colours plus a custom
+  colour dialog, width 1–64 image pixels.
+- **Highlighter** — same geometry, flat caps, composited with *multiply* at
+  35 % alpha, so text under it stays readable.
+
+The colour and width of both tools come from the settings store (the options
+bar edits the same values as the settings dialog). Widths and stroke points are
+stored in **image** pixels, so a stroke looks the same however the window is
+scaled. One finished stroke is one undo step
+(Undo/Redo in the header, Ctrl+Z / Ctrl+Shift+Z); Esc cancels a stroke in
+progress and only closes the window when none is active.
+
 Missing files, unreadable files and an empty clipboard give a message on
 stderr and a non-zero exit status.
 
@@ -76,6 +92,25 @@ nothing but a short-lived file under `$XDG_RUNTIME_DIR/snip/`.
 (`*.expected.txt`); `tools/make_ocr_fixtures.cpp` regenerates them
 (`cmake -DSNIP_BUILD_FIXTURES=ON`).
 
+`--script ops.json` applies drawing operations before showing or dumping the
+image, with coordinates in image pixels:
+
+```sh
+./build/snip --script testdata/ops/pen-red.json --dump out.png testdata/sample.png
+```
+
+```json
+[
+  {"tool": "pen", "color": "#ff0000", "width": 8,
+   "points": [[20, 20], [50, 50], [200, 200]]},
+  {"tool": "highlight", "width": 18, "points": [[20, 50], [460, 50]]},
+  {"tool": "undo"}
+]
+```
+
+`testdata/README.md` documents the format and `testdata/check-t4.sh` runs the
+headless checks for the drawing tools.
+
 ## Install
 
 ```sh
@@ -94,8 +129,13 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
 - `qml/Main.qml` — window, shortcuts, save dialog, layout.
 - `qml/Canvas.qml` — fit-to-window canvas with `imagePoint(x, y)` /
   `itemPoint(ix, iy)` mapping between item and image pixels.
-- `qml/ToolBar.qml`, `qml/ToolStrip.qml` — header and left tool shell.
+- `src/Annotation.h`, `src/AnnotationModel.{h,cpp}` — the annotation stack
+  (pen/highlighter strokes), the undo history and the compositor.
+- `qml/ToolBar.qml`, `qml/ToolStrip.qml` — header and left tool strip.
+- `qml/ToolOptions.qml` — colour swatches, custom colour and width slider.
 - `testdata/sample.png` — 256×256 four-quadrant image for the dump test.
+- `testdata/ops/`, `testdata/check-t4.sh` — scripted drawing ops and the
+  headless checks for the tools.
 
 ## Capture
 

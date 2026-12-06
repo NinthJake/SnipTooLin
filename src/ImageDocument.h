@@ -1,15 +1,14 @@
 #pragma once
 
+#include "AnnotationModel.h"
+
 #include <QImage>
 #include <QObject>
 #include <QQuickImageProvider>
 #include <QSize>
 #include <QUrl>
-#include <QVector>
 
-// One image being edited. For now it holds a single base image and an
-// undo/redo stack that is not wired to any tool yet: the API is here so
-// later tasks (pen, blur, text) can push states without changing the QML.
+// One image being edited: the base pixels plus the annotation stack above it.
 class ImageDocument : public QObject
 {
     Q_OBJECT
@@ -17,6 +16,7 @@ class ImageDocument : public QObject
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY imageChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoRedoChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoRedoChanged)
+    Q_PROPERTY(AnnotationModel *annotations READ annotations CONSTANT)
 
 public:
     explicit ImageDocument(QObject *parent = nullptr);
@@ -25,18 +25,18 @@ public:
     QImage image() const { return m_image; }
     QSize imageSize() const { return m_image.size(); }
 
-    // Stable while the image contents stay the same; changes whenever the
-    // image is replaced so QML reloads the provider image.
+    // Base image with the annotations composited on top; this is what QML,
+    // the clipboard and Ctrl+S see. The finished layer is cached, and a stroke
+    // in progress is drawn onto a copy so dragging stays cheap.
+    QImage renderedImage();
+
     QUrl imageUrl() const;
+    AnnotationModel *annotations() const { return m_annotations; }
 
-    bool canUndo() const { return !m_undo.isEmpty(); }
-    bool canRedo() const { return !m_redo.isEmpty(); }
-
+    bool canUndo() const;
+    bool canRedo() const;
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
-
-    // Snapshot the current image before a destructive edit.
-    void pushUndoState();
 
 signals:
     void imageChanged();
@@ -44,13 +44,13 @@ signals:
 
 private:
     QImage m_image;
+    QImage m_finished;
+    bool m_finishedValid = false;
     quint64 m_revision = 0;
-    QVector<QImage> m_undo;
-    QVector<QImage> m_redo;
-    static constexpr int kMaxUndoDepth = 20;
+    AnnotationModel *m_annotations;
 };
 
-// Serves ImageDocument::image() to QML as image://doc/base?<revision>.
+// Serves ImageDocument::renderedImage() to QML as image://doc/base?<revision>.
 class ImageDocumentProvider : public QQuickImageProvider
 {
 public:
