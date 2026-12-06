@@ -20,27 +20,30 @@ cmake --build build -j"$(nproc)"
 ## Run
 
 ```sh
-./build/snip image.png   # open an image file
-./build/snip             # open the image currently on the clipboard
+./build/snip image.png              # open an image file
+./build/snip                        # open the image currently on the clipboard
+./build/snip --captured temp.png    # what snip-capture runs
 ```
 
-On startup the loaded image is also written back to the clipboard
-(`wl-copy --type image/png`), so the SUPER+P workflow keeps working.
 Esc closes the window, Ctrl+C copies the current image, Ctrl+S opens a
-Save-As dialog (PNG). The tool strip and the undo buttons are placeholders.
+Save-As dialog (PNG).
 
-Every image `snip` opens is also auto-saved to
-`~/Pictures/Screenshots/snip-YYYYMMDD-HHMMSS.png`. Turn that off with
-`~/.config/snip/snip.ini`:
+A **capture** is an image started with `--captured` (`snip-capture` passes it).
+Only a capture has side effects:
 
-```ini
-[save]
-autosave=false
-```
+- the image is written back to the clipboard with `wl-copy --type image/png`,
+  so the SUPER+P workflow still ends with the image ready to paste;
+- it is auto-saved to `~/Pictures/Screenshots/snip-YYYYMMDD-HHMMSS.png`
+  (turn that off with `[save] autosave=false` in `~/.config/snip/snip.ini`);
+- its temp file under `$XDG_RUNTIME_DIR/snip/` is deleted when the window
+  closes, so captures do not pile up. A path outside that folder is never
+  deleted.
+
+`snip image.png` without the flag opens an existing file and changes nothing:
+no clipboard write, nothing saved to disk.
 
 Missing files, unreadable files and an empty clipboard give a message on
-stderr and a non-zero exit status; nothing else is written outside the
-screenshot folder and the clipboard.
+stderr and a non-zero exit status.
 
 ## Headless render (test hook)
 
