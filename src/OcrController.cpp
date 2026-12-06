@@ -25,11 +25,16 @@ void OcrController::setShowBoxes(bool show)
 
 void OcrController::recognizeRegion(int x, int y, int width, int height)
 {
-    if (!m_document || m_document->image().isNull())
+    if (!m_document || m_document->image().isNull()) {
+        emit finished();
         return;
+    }
     QRect region = QRect(x, y, width, height).intersected(m_document->image().rect());
-    if (region.width() < 2 || region.height() < 2)
+    if (region.width() < 2 || region.height() < 2) {
+        // Nothing to read; still answer, so a --dump wait does not time out.
+        emit finished();
         return;
+    }
 
     const QImage image = m_document->image();
     const quint64 generation = ++m_generation;

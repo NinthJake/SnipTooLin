@@ -567,7 +567,6 @@ int main(int argc, char *argv[])
     QRect panelRegion;
     if (!options.ocrPanelRegion.isEmpty()) {
         if (!parseOcrRegion(options.ocrPanelRegion, &panelRegion)
-            || panelRegion.width() < 2 || panelRegion.height() < 2
             || !panelRegion.intersects(image.rect())) {
             reportError(QStringLiteral("snip: --ocr-panel needs X,Y,W,H inside the image"));
             if (options.captured)
@@ -575,6 +574,12 @@ int main(int argc, char *argv[])
             return 2;
         }
         panelRegion = panelRegion.intersected(image.rect());
+        if (panelRegion.width() < 2 || panelRegion.height() < 2) {
+            reportError(QStringLiteral("snip: --ocr-panel region is too small"));
+            if (options.captured)
+                removeCaptureTemp(inputPath);
+            return 2;
+        }
     }
 
     ImageDocument document;

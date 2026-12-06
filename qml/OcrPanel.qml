@@ -144,8 +144,10 @@ Item {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             visible: ocr.text !== ""
-            text: "recognised " + ocr.wordCount + " words / "
-                  + ocr.lineCount + " lines"
+            text: "recognised " + ocr.wordCount
+                  + (ocr.wordCount === 1 ? " word" : " words")
+                  + " / " + ocr.lineCount
+                  + (ocr.lineCount === 1 ? " line" : " lines")
             color: "#8f96a1"
             font.pixelSize: 12
         }

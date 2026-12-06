@@ -13,8 +13,13 @@ fail=0
 ok()    { printf 'ok   %s\n' "$1"; }
 notok() { printf 'FAIL %s\n' "$1"; fail=1; }
 
-runtime=${XDG_RUNTIME_DIR:-}
-runtime_before=$(ls -A "$runtime/snip" 2>/dev/null)
+# Keep this test's temp files out of the shared runtime directory: another
+# agent or the user's session writing there must not make the leftovers check
+# flaky.
+runtime=$tmp/runtime
+mkdir -p "$runtime"
+chmod 700 "$runtime"
+export XDG_RUNTIME_DIR="$runtime"
 
 # --- fixtures ---------------------------------------------------------------
 if "$repo/testdata/ocr/verify.sh" "$snip" >"$tmp/verify.log" 2>&1; then
@@ -45,7 +50,9 @@ fi
 "$snip" --captured --ocr-panel 60,30,640,100 --dump "$tmp/panel.png" \
     "$fixtures/sample1.png" >/dev/null 2>"$tmp/panel.err"
 if [ -s "$tmp/panel.png" ]; then
-    dumped=$("$snip" --ocr "$tmp/panel.png")
+    # Read only the panel strip (the window is 1280 wide, the panel starts at
+    # 960) so an empty panel cannot pass on the text in the image behind it.
+    dumped=$("$snip" --ocr "$tmp/panel.png" --ocr-region 960,0,320,800)
     case "$dumped" in
         *"Read the text inside the box."*) ok "panel text survives the dump" ;;
         *) notok "panel text missing from the dump" ;;
@@ -71,6 +78,19 @@ fi
 [ $? -eq 2 ] && ok "--ocr-panel without a file exits 2" \
              || notok "--ocr-panel without a file exit code"
 
+# A region that clips to a single pixel must fail fast, not wait for the dump
+# fallback (sample1 is 1000 px wide).
+start=$(date +%s%N)
+"$snip" --ocr-panel 999,10,20,40 --dump "$tmp/clipped.png" "$fixtures/sample1.png" \
+    >/dev/null 2>&1
+rc=$?
+ms=$(( ($(date +%s%N) - start) / 1000000 ))
+if [ "$rc" -eq 2 ] && [ "$ms" -lt 2000 ] && [ ! -e "$tmp/clipped.png" ]; then
+    ok "edge-clipped region exits 2 fast (${ms} ms)"
+else
+    notok "edge-clipped region (exit $rc, ${ms} ms)"
+fi
+
 # Without tesseract the window still opens and the panel shows the hint.
 env PATH=/nonexistent "$snip" --ocr-panel 60,30,640,100 --dump "$tmp/missing.png" \
     "$fixtures/sample1.png" >/dev/null 2>&1
@@ -82,8 +102,7 @@ else
 fi
 
 # --- temporary files --------------------------------------------------------
-runtime_after=$(ls -A "$runtime/snip" 2>/dev/null)
-if [ "$runtime_before" = "$runtime_after" ]; then
+if [ -z "$(ls -A "$runtime/snip" 2>/dev/null)" ]; then
     ok "no leftovers in \$XDG_RUNTIME_DIR/snip"
 else
     notok "leftovers in \$XDG_RUNTIME_DIR/snip"
