@@ -85,7 +85,10 @@ auto-save files.
 `--ocr-region` takes X,Y,W,H in image pixels; `--ocr-boxes` prints one word per
 line and uses source-image coordinates. Recognition runs tesseract 5 with
 `--psm 3 -l eng`; images narrower than 800 px are greyscaled and doubled before
-recognition (both steps are switchable in `OcrEngine::Settings`). Exit codes:
+recognition (both steps are switchable in `OcrEngine::Settings`). A mostly empty
+page (under 20 words per megapixel) is retried with sparse text (`--psm 11`) and
+Otsu thresholding on a 1.5× image, which is what makes a full editor dump
+(toolbar plus settings dialog) readable. Exit codes:
 0 success, 2 bad arguments, 3 tesseract missing, 4 unreadable image. OCR writes
 nothing but a short-lived file under `$XDG_RUNTIME_DIR/snip/`.
 
