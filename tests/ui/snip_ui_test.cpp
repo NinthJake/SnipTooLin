@@ -101,6 +101,16 @@ bool buildModuleDir(const QString &importPath, const QString &sourceDir, QString
 }
 
 // The canvas is the item that maps image pixels to its own pixels.
+// Collects items that expose a property, walking childItems() (QML items are
+// not always QObject-children of the content item).
+void collectWithProperty(QQuickItem *root, const char *name, QList<QQuickItem *> *out)
+{
+    if (root->property(name).isValid())
+        out->append(root);
+    for (QQuickItem *child : root->childItems())
+        collectWithProperty(child, name, out);
+}
+
 QQuickItem *findCanvas(QQuickItem *root)
 {
     const QVariant scale = root->property("pixelScale");
@@ -419,6 +429,63 @@ int main(int argc, char **argv)
     check(!window->property("settingsOpen").toBool(),
           QStringLiteral("Esc closes the settings overlay first"));
     check(window->isVisible(), QStringLiteral("the window stays open after Esc"));
+
+    // --- the settings dialog's strength slider drives the next stroke --------
+    window->setProperty("settingsOpen", true);
+    QTest::qWait(50);
+    QQuickItem *strengthSlider = nullptr;
+    {
+        QList<QQuickItem *> items;
+        collectWithProperty(window->contentItem(), "from", &items);
+        for (QQuickItem *item : items) {
+            const double fromValue = item->property("from").toDouble();
+            const double toValue = item->property("to").toDouble();
+            if (fromValue > 0.19 && fromValue < 0.21
+                && toValue > 0.89 && toValue < 0.91) {
+                strengthSlider = item;
+                break;
+            }
+        }
+    }
+    check(strengthSlider != nullptr,
+          QStringLiteral("the settings dialog has a strength slider"));
+    if (strengthSlider) {
+        const QPoint endPoint = windowPoint(strengthSlider,
+                                            strengthSlider->width() - 3,
+                                            strengthSlider->height() / 2);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, endPoint);
+        QTest::qWait(50);
+    }
+    check(qAbs(settings.highlightOpacity() - 0.9) < 0.001,
+          QStringLiteral("dragging the slider writes highlight/opacity 0.9"));
+    pressKey(Qt::Key_Escape);
+    QTest::qWait(30);
+    check(!window->property("settingsOpen").toBool(),
+          QStringLiteral("Esc closes the settings dialog again"));
+
+    pressKey(Qt::Key_H);
+    QImage strengthBase(714, 714, QImage::Format_RGB32);
+    strengthBase.fill(QColor(QStringLiteral("#ffffff")));
+    document.setImage(strengthBase);
+    QTest::qWait(50);
+    const QRectF strengthRect = canvas->property("imageRect").toRectF();
+    const qreal strengthScale = canvas->property("pixelScale").toDouble();
+    const QPoint strengthFrom = windowPoint(canvas,
+                                           strengthRect.x() + 40 * strengthScale,
+                                           strengthRect.y() + 40 * strengthScale);
+    const QPoint strengthTo = windowPoint(canvas,
+                                         strengthRect.x() + 200 * strengthScale,
+                                         strengthRect.y() + 40 * strengthScale);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, strengthFrom);
+    QTest::mouseMove(window, strengthTo);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, strengthTo);
+    QTest::qWait(50);
+    const QVector<Annotation> strokes = document.annotations()->annotations();
+    check(!strokes.isEmpty()
+              && qAbs(strokes.last().highlightOpacity - 0.9) < 0.001,
+          QStringLiteral("the next highlight stroke uses the dialog strength"));
+    check(document.renderedImage().pixelColor(120, 40).blue() < 60,
+          QStringLiteral("the drawn highlight is strong on white"));
 
     // --- multi-step undo and redo -------------------------------------------
     QImage historyBase(714, 714, QImage::Format_RGB32);

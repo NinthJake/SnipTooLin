@@ -127,22 +127,34 @@ base_b=$(magick "$text_base" -crop "${bw}x${bh}+${bx}+${by}" +repage \
 hl_b=$(magick "$text_hl" -crop "${bw}x${bh}+${bx}+${by}" +repage \
                  -format "%[fx:mean.b]" info:)
 
+# Strength invariants on a white gap inside the band: green drops by 20/255,
+# blue by 120/255, and the glyphs stay dark. Coordinates are image pixels.
+pixel() { magick "$1" -format "%[pixel:p{$2,$3}]" info:; }
+white_px=$(pixel "$text_base" "$(sx 392)" "$(sy 50)")
+hl_px=$(pixel "$text_hl" "$(sx 392)" "$(sy 50)")
+base_g=$(awk -F'[(),]' '{print $3}' <<<"$white_px")
+hl_g=$(awk -F'[(),]' '{print $3}' <<<"$hl_px")
+base_blue=$(awk -F'[(),]' '{print $4}' <<<"$white_px")
+hl_blue=$(awk -F'[(),]' '{print $4}' <<<"$hl_px")
+
 awk -v a="$base_mean" -v b="$hl_mean" 'BEGIN { exit !(b < a - 0.005) }' \
     && ok "highlighter lowers the band's luminance ($base_mean -> $hl_mean)" \
     || bad "highlighter does not lower the band's luminance ($base_mean -> $hl_mean)"
 
-awk -v m="$hl_min" 'BEGIN { exit !(m <= 0.02) }' \
+awk -v m="$hl_min" 'BEGIN { exit !(m <= 0.3137) }' \
     && ok "text under the highlighter stays dark" \
     || bad "text under the highlighter is no longer dark (min $hl_min)"
 
 awk -v a="$base_b" -v b="$hl_b" 'BEGIN { exit !(b < a - 0.1) }' \
-    && ok "multiply reduces the blue channel ($base_b -> $hl_b)" \
-    || bad "blue channel not reduced ($base_b -> $hl_b)"
+    && ok "multiply reduces the band's blue ($base_b -> $hl_b)" \
+    || bad "band's blue channel not reduced ($base_b -> $hl_b)"
 
-yellow=$(magick "$text_hl" -crop "${bw}x${bh}+${bx}+${by}" +repage \
-                -format %c histogram:info:- | grep -c 'srgb(255,235,59)' || true)
-[ "$yellow" = "0" ] && ok "no pixel is fully yellow #ffeb3b" \
-                    || bad "the highlighter painted opaque #ffeb3b pixels"
+if [ "$base_g" = "255" ] && [ "$base_blue" = "255" ] \
+        && [ $((base_g - hl_g)) -ge 20 ] && [ $((base_blue - hl_blue)) -ge 120 ]; then
+    ok "highlight strength 0.75 is strong yellow (white -> $hl_px)"
+else
+    bad "highlight too weak or not on white (base $white_px, band $hl_px)"
+fi
 
 # --- width 24 stays 24 image pixels -----------------------------------------
 

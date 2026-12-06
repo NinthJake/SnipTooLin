@@ -40,6 +40,7 @@ check_eq "fresh: pen colour"         "#ff453a" "$(run --config-get pen/color)"
 check_eq "fresh: pen width"          4      "$(run --config-get pen/width)"
 check_eq "fresh: highlight colour"   "#ffd60a" "$(run --config-get highlight/color)"
 check_eq "fresh: highlight width"    18     "$(run --config-get highlight/width)"
+check_eq "fresh: highlight opacity"  0.75   "$(run --config-get highlight/opacity)"
 check_eq "fresh: blur mode"          scramble "$(run --config-get blur/mode)"
 check_eq "fresh: blur strength"      12     "$(run --config-get blur/strength)"
 check_eq "fresh: history budget"     536870912 "$(run --config-get history/maxBytes)"
@@ -58,6 +59,8 @@ run --config-set pen/width 9 >/dev/null 2>&1
 check_eq "set: pen width" 9 "$(run --config-get pen/width)"
 run --config-set highlight/width 32 >/dev/null 2>&1
 check_eq "set: highlight width" 32 "$(run --config-get highlight/width)"
+run --config-set highlight/opacity 0.9 >/dev/null 2>&1
+check_eq "set: highlight opacity" 0.9 "$(run --config-get highlight/opacity)"
 run --config-set pen/color "#AABBCC" >/dev/null 2>&1
 check_eq "set: pen colour normalised" "#aabbcc" "$(run --config-get pen/color)"
 run --config-set blur/mode scramble >/dev/null 2>&1
@@ -90,6 +93,9 @@ expect_rc "invalid: colour"               2 run --config-set pen/color notacolou
 expect_rc "invalid: blur mode"            2 run --config-set blur/mode pixelate
 expect_rc "invalid: blur strength"        2 run --config-set blur/strength 0
 expect_rc "invalid: history budget text"  2 run --config-set history/maxBytes abc
+expect_rc "invalid: highlight opacity low" 2 run --config-set highlight/opacity 0.1
+expect_rc "invalid: highlight opacity high" 2 run --config-set highlight/opacity 0.95
+expect_rc "invalid: highlight opacity text" 2 run --config-set highlight/opacity abc
 expect_rc "invalid: history below floor"  2 run --config-set history/maxBytes 1048576
 expect_rc "invalid: config-get with file" 1 run --config-get save/autosave testdata/sample.png
 

@@ -255,6 +255,73 @@ Item {
                 }
             }
 
+            // Highlight strength + live preview of the multiply result on
+            // white with a dark sample glyph.
+            Item {
+                id: strengthRow
+                width: form.width
+                height: 34
+
+                readonly property real o: settings.highlightOpacity
+                readonly property color c: settings.highlightColor
+                readonly property color bandColor: Qt.rgba(mix(1, c.r, o),
+                                                            mix(1, c.g, o),
+                                                            mix(1, c.b, o), 1)
+                // Multiply of a dark 0.2 sample: D * mix(1, colour, o).
+                readonly property color glyphColor: Qt.rgba(0.2 * mix(1, c.r, o),
+                                                             0.2 * mix(1, c.g, o),
+                                                             0.2 * mix(1, c.b, o), 1)
+
+                function mix(base, channel, amount) {
+                    return base * (1 - amount) + channel * amount
+                }
+
+                Text {
+                    width: 150
+                    text: "Highlight strength"
+                    color: "#c7cad1"
+                    font.pixelSize: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                OpacitySlider {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 160
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: form.width - 160 - 32 - 140
+                    value: settings.highlightOpacity
+                    onMoved: function (strength) {
+                        settings.highlightOpacity = strength
+                    }
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 160 + (form.width - 160 - 32 - 140) + 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30
+                    text: Math.round(settings.highlightOpacity * 100) + "%"
+                    color: "#e9eaee"
+                    font.pixelSize: 12
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 128
+                    height: 24
+                    radius: 4
+                    border.width: 1
+                    border.color: "#5a5e68"
+                    color: strengthRow.bandColor
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "Aa highlighted"
+                        color: strengthRow.glyphColor
+                        font.pixelSize: 11
+                        font.bold: true
+                    }
+                }
+            }
+
             Rectangle {
                 width: form.width
                 height: 1
@@ -446,6 +513,67 @@ Item {
                     onClicked: swatches.picked(modelData)
                 }
             }
+        }
+    }
+
+    // Fractional slider for the highlighter opacity (0.2-0.9 in 0.05 steps).
+    component OpacitySlider: Item {
+        id: opacitySlider
+
+        property real from: 0.2
+        property real to: 0.9
+        property real value: 0.75
+
+        signal moved(real value)
+
+        implicitWidth: 240
+        implicitHeight: 26
+
+        Rectangle {
+            id: opacityTrack
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            height: 4
+            radius: 2
+            color: "#3a3e46"
+        }
+        Rectangle {
+            anchors.verticalCenter: opacityTrack.verticalCenter
+            width: opacitySlider.value <= opacitySlider.from
+                   ? 0
+                   : (opacitySlider.value - opacitySlider.from)
+                     / (opacitySlider.to - opacitySlider.from) * opacityTrack.width
+            height: 4
+            radius: 2
+            color: "#3d7eff"
+        }
+        Rectangle {
+            width: 16
+            height: 16
+            radius: 8
+            color: "#e9eaee"
+            anchors.verticalCenter: opacityTrack.verticalCenter
+            x: Math.max(0, Math.min(opacityTrack.width - width,
+                                    (opacitySlider.value - opacitySlider.from)
+                                    / (opacitySlider.to - opacitySlider.from)
+                                    * opacityTrack.width - width / 2))
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+
+            function setFromX(px) {
+                const ratio = Math.max(0, Math.min(1, px / opacityTrack.width))
+                const next = Math.round((opacitySlider.from
+                                         + ratio * (opacitySlider.to - opacitySlider.from)) * 20) / 20
+                if (next !== opacitySlider.value)
+                    opacitySlider.moved(next)
+            }
+
+            onPressed: setFromX(mouse.x)
+            onPositionChanged: if (pressed) setFromX(mouse.x)
         }
     }
 

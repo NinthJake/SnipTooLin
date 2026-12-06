@@ -26,7 +26,8 @@ operation:
 - `tool`: `pen`, `highlight`, `shape`, `blur`, `undo` (undoes the previous op)
   or `redo`; unknown tools are an error.
 - `color`: any `#rgb`/`#rrggbb` value. Pen strokes are opaque; the
-  highlighter is always 35 % alpha and multiplied over the image.
+  highlighter is multiplied over the image at the settings' strength
+  (`highlight/opacity`, default 0.75).
 - `width`: stroke width in **image** pixels. Omitted `color`/`width` use the
   settings store's pen/highlighter values (`snip.ini`), not a literal here.
 - `blur` ops: `mode` (`blur` or `scramble`), `radius` (brush radius in image

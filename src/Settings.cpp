@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+#include <QtMath>
 #include <QUrl>
 #include <QVariant>
 
@@ -18,6 +19,7 @@ constexpr auto kPenColorKey = "pen/color";
 constexpr auto kPenWidthKey = "pen/width";
 constexpr auto kHighlightColorKey = "highlight/color";
 constexpr auto kHighlightWidthKey = "highlight/width";
+constexpr auto kHighlightOpacityKey = "highlight/opacity";
 constexpr auto kBlurModeKey = "blur/mode";
 constexpr auto kBlurStrengthKey = "blur/strength";
 constexpr auto kHistoryMaxBytesKey = "history/maxBytes";
@@ -65,6 +67,16 @@ qint64 parseByteValue(const QVariant &value, qint64 fallback, qint64 minimum)
     bool ok = false;
     const qint64 number = value.toString().trimmed().toLongLong(&ok);
     if (!ok || number < minimum)
+        return fallback;
+    return number;
+}
+
+double parseDoubleValue(const QVariant &value, double fallback, double minimum,
+                        double maximum)
+{
+    bool ok = false;
+    const double number = value.toString().trimmed().toDouble(&ok);
+    if (!ok || number < minimum || number > maximum)
         return fallback;
     return number;
 }
@@ -157,6 +169,9 @@ Settings::Settings(QObject *parent)
                                   kDefaultHighlightColor);
     m_highlightWidth = parseIntValue(read(kHighlightWidthKey, 18), 18,
                                      minBrushWidth, maxBrushWidth);
+    m_highlightOpacity = parseDoubleValue(read(kHighlightOpacityKey, defaultHighlightOpacity),
+                                          defaultHighlightOpacity,
+                                          minHighlightOpacity, maxHighlightOpacity);
     m_blurMode = read(kBlurModeKey, QStringLiteral("scramble")).toString().trimmed().toLower();
     if (!isBlurMode(m_blurMode))
         m_blurMode = QStringLiteral("scramble");
@@ -199,6 +214,7 @@ QStringList Settings::knownKeys()
         QString::fromLatin1(kAutosaveKey),      QString::fromLatin1(kSaveDirectoryKey),
         QString::fromLatin1(kPenColorKey),      QString::fromLatin1(kPenWidthKey),
         QString::fromLatin1(kHighlightColorKey), QString::fromLatin1(kHighlightWidthKey),
+        QString::fromLatin1(kHighlightOpacityKey),
         QString::fromLatin1(kBlurModeKey),      QString::fromLatin1(kBlurStrengthKey),
         QString::fromLatin1(kHistoryMaxBytesKey),
     };
@@ -223,6 +239,8 @@ QString Settings::value(const QString &key) const
         return m_highlightColor;
     if (key == QLatin1String(kHighlightWidthKey))
         return QString::number(m_highlightWidth);
+    if (key == QLatin1String(kHighlightOpacityKey))
+        return QString::number(m_highlightOpacity, 'g', 3);
     if (key == QLatin1String(kBlurModeKey))
         return m_blurMode;
     if (key == QLatin1String(kBlurStrengthKey))
@@ -285,6 +303,14 @@ bool Settings::setValue(const QString &key, const QString &text)
         if (!isBlurMode(mode))
             return false;
         setBlurMode(mode);
+        return true;
+    }
+    if (key == QLatin1String(kHighlightOpacityKey)) {
+        bool ok = false;
+        const double opacity = text.trimmed().toDouble(&ok);
+        if (!ok || opacity < minHighlightOpacity || opacity > maxHighlightOpacity)
+            return false;
+        setHighlightOpacity(opacity);
         return true;
     }
     if (key == QLatin1String(kHistoryMaxBytesKey)) {
@@ -359,6 +385,16 @@ void Settings::setHighlightColor(const QString &color)
     m_highlightColor = normalized;
     store(QString::fromLatin1(kHighlightColorKey), m_highlightColor);
     emit highlightColorChanged();
+}
+
+void Settings::setHighlightOpacity(double opacity)
+{
+    const double clamped = qBound(minHighlightOpacity, opacity, maxHighlightOpacity);
+    if (qFuzzyCompare(m_highlightOpacity, clamped))
+        return;
+    m_highlightOpacity = clamped;
+    store(QString::fromLatin1(kHighlightOpacityKey), m_highlightOpacity);
+    emit highlightOpacityChanged();
 }
 
 void Settings::setHighlightWidth(int width)

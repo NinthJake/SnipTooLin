@@ -103,8 +103,10 @@ memory (`history/maxBytes`, default 512 MiB) and drops the oldest steps first.
 
 - **Pen** — freehand, opaque, round caps. Eight preset colours plus a custom
   colour dialog; width 1–64 px.
-- **Highlighter** — same geometry, flat caps, multiplied at 35 % alpha so text
-  underneath stays readable.
+- **Highlighter** — same geometry, flat caps, multiplied at the strength from
+  the settings store (`highlight/opacity`, default 75 %), so it reads as a
+  marker while text underneath stays readable. Each stroke keeps the strength
+  it was drawn with; changing the setting affects the next stroke.
 - **Shape** — rectangle, ellipse, arrow or line. Outline or filled, separate
   outline and fill colours (six presets plus a custom dialog each), outline
   width 1–16 px; a filled shape can have no outline (width 0). Drag from corner
@@ -163,6 +165,7 @@ apply to the next capture without a restart.
 | `pen/width` | `4` | pen width, 1–64 |
 | `highlight/color` | `#ffd60a` | highlighter colour |
 | `highlight/width` | `18` | highlighter width, 1–64 |
+| `highlight/opacity` | `0.75` | highlighter multiply strength, 0.2–0.9 |
 | `blur/mode` | `scramble` | `blur` or `scramble` |
 | `blur/strength` | `12` | blur radius or scramble block size, 1–64 |
 | `history/maxBytes` | `536870912` | undo history budget in bytes, floor 64 MiB; oldest steps go first |

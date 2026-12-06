@@ -27,7 +27,8 @@ public:
 
     // Live input from QML. Coordinates are image pixels.
     Q_INVOKABLE void beginStroke(const QString &tool, const QString &color,
-                                 qreal width, qreal x, qreal y);
+                                 qreal width, qreal highlightOpacity,
+                                 qreal x, qreal y);
     Q_INVOKABLE void beginBlurStroke(const QString &mode, qreal diameter,
                                      int strength, qreal x, qreal y);
     Q_INVOKABLE void appendStrokePoint(qreal x, qreal y);
