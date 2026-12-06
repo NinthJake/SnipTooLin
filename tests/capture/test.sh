@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Tests for bin/snip-capture and install.sh, using fake grim/slurp/snip.
+# Runs without a compositor. Usage: tests/capture/test.sh
+set -u
+
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+capture=$repo/bin/snip-capture
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/snip-capture-test.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+
+fail=0
+ok()    { printf 'ok   %s\n' "$1"; }
+notok() { printf 'FAIL %s\n' "$1"; fail=1; }
+
+# --- fake tools -------------------------------------------------------------
+shimbin=$tmp/bin
+mkdir -p "$shimbin"
+
+cat > "$shimbin/grim" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$GRIM_LOG"
+[ "${FAIL_GRIM:-0}" = 1 ] && exit 1
+printf 'fake png\n' > "${!#}"
+EOF
+
+cat > "$shimbin/slurp" <<'EOF'
+#!/usr/bin/env bash
+[ "${SLURP_CANCEL:-0}" = 1 ] && exit 1
+[ "${SLURP_EMPTY:-0}" = 1 ] && exit 0
+printf '%s\n' "${SLURP_GEOM:-10,20 30x40}"
+EOF
+
+cat > "$shimbin/snip" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$SNIP_LOG"
+[ "${1:-}" = "--captured" ] && [ -f "${2:-}" ] && echo exists >> "$SNIP_EXISTS_LOG"
+[ "${SNIP_FAIL:-0}" = 1 ] && exit 3
+exit 0
+EOF
+chmod +x "$shimbin/grim" "$shimbin/slurp" "$shimbin/snip"
+
+# A PATH with grim/slurp but no snip, for the "snip missing" case.
+gsbin=$tmp/gs
+mkdir -p "$gsbin"
+ln -s "$shimbin/grim" "$gsbin/grim"
+ln -s "$shimbin/slurp" "$gsbin/slurp"
+
+run=$tmp/run
+grimlog=$tmp/grim.log
+sniplog=$tmp/snip.log
+existlog=$tmp/snip-exists.log
+
+reset() {
+    rm -rf -- "$run" "$grimlog" "$sniplog" "$existlog"
+    mkdir -p "$run"
+}
+
+# run_capture <path> [args...]
+run_capture() {
+    local path=$1
+    shift
+    env XDG_RUNTIME_DIR="$run" PATH="$path" \
+        GRIM_LOG="$grimlog" SNIP_LOG="$sniplog" SNIP_EXISTS_LOG="$existlog" \
+        "${EXTRA_ENV[@]}" "$capture" "$@"
+}
+
+EXTRA_ENV=()
+snip_files() { find "$run/snip" -maxdepth 1 -type f -name '*.png' 2>/dev/null | wc -l; }
+
+# --- area capture -----------------------------------------------------------
+reset
+if run_capture "$shimbin:$PATH" area; then ok "area: exit 0"; else notok "area: exit 0"; fi
+grep -Fxq -- "10,20 30x40" "$grimlog" 2>/dev/null \
+    && ok "area: slurp geometry passed as one argument" \
+    || notok "area: slurp geometry passed as one argument"
+grep -Fxq -- "-s" "$grimlog" && ok "area: explicit -s" || notok "area: explicit -s"
+grep -Fxq -- "-g" "$grimlog" && ok "area: grim -g used" || notok "area: grim -g used"
+grep -Fxq -- "--captured" "$sniplog" && ok "area: snip gets --captured" \
+    || notok "area: snip gets --captured"
+if [ "$(sed -n 2p "$sniplog")" = "$(tail -n 1 "$grimlog")" ]; then
+    ok "area: snip opens the captured file"
+else
+    notok "area: snip opens the captured file"
+fi
+grep -Fxq exists "$existlog" && ok "area: file exists when snip starts" \
+    || notok "area: file exists when snip starts"
+
+# --- slurp cancelled --------------------------------------------------------
+reset
+EXTRA_ENV=(SLURP_CANCEL=1)
+if run_capture "$shimbin:$PATH" area; then ok "cancel: exit 0"; else notok "cancel: exit 0"; fi
+[ ! -e "$grimlog" ] && ok "cancel: grim not run" || notok "cancel: grim not run"
+[ ! -e "$sniplog" ] && ok "cancel: snip not run" || notok "cancel: snip not run"
+[ "$(snip_files)" -eq 0 ] && ok "cancel: no temp file left" || notok "cancel: no temp file left"
+
+# --- slurp exits 0 without geometry -----------------------------------------
+reset
+EXTRA_ENV=(SLURP_EMPTY=1)
+if run_capture "$shimbin:$PATH" area; then ok "empty slurp: exit 0"; else notok "empty slurp: exit 0"; fi
+[ ! -e "$sniplog" ] && ok "empty slurp: snip not run" || notok "empty slurp: snip not run"
+[ "$(snip_files)" -eq 0 ] && ok "empty slurp: no temp file left" || notok "empty slurp: no temp file left"
+
+# --- grim fails -------------------------------------------------------------
+reset
+EXTRA_ENV=(FAIL_GRIM=1)
+if run_capture "$shimbin:$PATH" area; then notok "grim fail: non-zero exit"; else ok "grim fail: non-zero exit"; fi
+[ ! -e "$sniplog" ] && ok "grim fail: snip not run" || notok "grim fail: snip not run"
+[ "$(snip_files)" -eq 0 ] && ok "grim fail: no temp file left" || notok "grim fail: no temp file left"
+
+# --- full output ------------------------------------------------------------
+reset
+EXTRA_ENV=()
+if run_capture "$shimbin:$PATH" output; then ok "output: exit 0"; else notok "output: exit 0"; fi
+grep -Fxq -- "-g" "$grimlog" && notok "output: no -g" || ok "output: no -g"
+[ -f "$sniplog" ] && ok "output: snip runs" || notok "output: snip runs"
+
+# --- negative-origin geometry (monitor left of / above the primary) ---------
+reset
+EXTRA_ENV=(SLURP_GEOM="-2560,-720 1280x720")
+if run_capture "$shimbin:$PATH" area; then ok "negative origin: exit 0"; else notok "negative origin: exit 0"; fi
+grep -Fxq -- "-2560,-720 1280x720" "$grimlog" 2>/dev/null \
+    && ok "negative origin: geometry untouched" \
+    || notok "negative origin: geometry untouched"
+
+# --- stale temp sweep -------------------------------------------------------
+reset
+mkdir -p "$run/snip"
+old=$run/snip/snip-capture-OLD.png
+fresh=$run/snip/snip-capture-FRESH.png
+printf x > "$old" && touch -d '2 days ago' -- "$old"
+printf x > "$fresh" && touch -d '1 hour ago' -- "$fresh"
+EXTRA_ENV=(SLURP_CANCEL=1)
+run_capture "$shimbin:$PATH" area
+[ ! -e "$old" ] && ok "sweep: file older than a day removed" || notok "sweep: file older than a day removed"
+[ -e "$fresh" ] && ok "sweep: fresh file kept" || notok "sweep: fresh file kept"
+
+# --- snip missing -----------------------------------------------------------
+reset
+err=$tmp/err
+if env XDG_RUNTIME_DIR="$run" PATH="$gsbin:/usr/bin:/bin" \
+    GRIM_LOG="$grimlog" SNIP_LOG="$sniplog" SNIP_EXISTS_LOG="$existlog" \
+    "$capture" area 2> "$err"; then
+    notok "no snip: non-zero exit"
+else
+    ok "no snip: non-zero exit"
+fi
+grep -q "not found" "$err" && ok "no snip: clear message" || notok "no snip: clear message"
+[ "$(snip_files)" -eq 0 ] && ok "no snip: temp file cleaned" || notok "no snip: temp file cleaned"
+
+# --- bad usage --------------------------------------------------------------
+reset
+if run_capture "$shimbin:$PATH" nonsense 2>/dev/null; then notok "usage: non-zero exit"; else ok "usage: non-zero exit"; fi
+if run_capture "$shimbin:$PATH" 2>/dev/null; then notok "usage (no arg): non-zero exit"; else ok "usage (no arg): non-zero exit"; fi
+
+# --- install.sh: idempotent -------------------------------------------------
+inst=$tmp/instrepo
+mkdir -p "$inst/build" "$inst/bin"
+cp "$repo/install.sh" "$inst/install.sh"
+cp "$capture" "$inst/bin/snip-capture"
+printf '#!/bin/sh\necho fake snip\n' > "$inst/build/snip"
+chmod +x "$inst/install.sh" "$inst/build/snip"
+chmod 644 "$inst/bin/snip-capture"
+
+snapshot() {
+    ( cd "$tmp/prefix/bin" 2>/dev/null && for f in snip snip-capture; do
+        printf '%s %s %s\n' "$f" "$(stat -c '%i:%s:%a' -- "$f")" "$(sha256sum -- "$f" | cut -d' ' -f1)"
+    done )
+}
+prefix=$tmp/prefix
+out1=$tmp/install1.log out2=$tmp/install2.log
+if PREFIX=$prefix HOME=$tmp/home "$inst/install.sh" > "$out1" 2>&1; then
+    ok "install: first run exits 0"
+else
+    notok "install: first run exits 0"
+    sed 's/^/     | /' "$out1"
+fi
+[ -x "$prefix/bin/snip" ] && [ -x "$prefix/bin/snip-capture" ] \
+    && ok "install: both files installed executable" \
+    || notok "install: both files installed executable"
+grep -q 'snip-capture area' "$out1" && grep -q 'snip-capture output' "$out1" \
+    && ok "install: prints both bindings" \
+    || notok "install: prints both bindings"
+grep -Fq "$prefix/bin/snip-capture area" "$out1" \
+    && ok "install: binding uses the absolute installed path" \
+    || notok "install: binding uses the absolute installed path"
+before=$(snapshot)
+if PREFIX=$prefix HOME=$tmp/home "$inst/install.sh" > "$out2" 2>&1; then
+    ok "install: second run exits 0"
+else
+    notok "install: second run exits 0"
+fi
+after=$(snapshot)
+[ "$before" = "$after" ] && ok "install: second run changes nothing" \
+    || { notok "install: second run changes nothing"; printf '%s\n' "before: $before" "after:  $after"; }
+grep -qi 'error' "$out1" "$out2" && notok "install: no errors in output" || ok "install: no errors in output"
+
+# --- install.sh: default prefix is ~/.local ---------------------------------
+home2=$tmp/home2
+if HOME=$home2 "$inst/install.sh" > /dev/null 2>&1 \
+    && [ -x "$home2/.local/bin/snip" ] && [ -x "$home2/.local/bin/snip-capture" ]; then
+    ok "install: default prefix ~/.local/bin"
+else
+    notok "install: default prefix ~/.local/bin"
+fi
+
+if [ "$fail" -ne 0 ]; then
+    echo "FAILED"
+    exit 1
+fi
+echo "all capture tests passed"

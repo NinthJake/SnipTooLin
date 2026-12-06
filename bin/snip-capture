@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# snip-capture — grab a screenshot with grim and open it in snip.
+#
+#   snip-capture area    select a region with slurp, capture it
+#   snip-capture output  capture every output
+#
+# snip copies the image to the clipboard itself; this script never calls wl-copy.
+# Cancelling the slurp selection exits quietly (no window, no notification).
+
+set -euo pipefail
+
+usage() {
+    echo "usage: snip-capture area|output" >&2
+    exit 2
+}
+
+[ $# -eq 1 ] || usage
+case $1 in
+    area|output) mode=$1 ;;
+    -h|--help)   echo "usage: snip-capture area|output"; exit 0 ;;
+    *)           usage ;;
+esac
+
+runtime_dir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}
+dir=$runtime_dir/snip
+mkdir -p -- "$dir"
+
+# snip --captured owns the temp file: it removes it when the window exits and
+# on its error path. This sweep is only the backstop for a snip that got killed.
+find "$dir" -maxdepth 1 -type f -name 'snip-capture-*.png' -mmin +1440 -delete 2>/dev/null || true
+
+tmp=$(mktemp -- "$dir/snip-capture-XXXXXX.png")
+cleanup() { rm -f -- "$tmp"; }
+trap cleanup EXIT INT TERM
+# `exec` below replaces this shell and skips the trap, so snip receives the file.
+
+case $mode in
+    area)
+        # slurp prints "<x>,<y> <w>x<h>" in compositor layout coordinates, which
+        # is also what grim -g takes — including negative origins. Pass it on
+        # untouched (quoted: the geometry contains a space).
+        geometry=$(slurp) || exit 0     # Esc / cancel: exit quietly
+        [ -n "$geometry" ] || exit 0
+        # -s 1 pins the output image to the layout-coordinate size the user
+        # selected; grim's default is the largest scale of any output, which
+        # would enlarge 1x areas on a mixed-DPI layout. See README.
+        grim -s 1 -g "$geometry" -- "$tmp" || {
+            echo "snip-capture: grim failed to capture $geometry" >&2
+            exit 1
+        }
+        ;;
+    output)
+        grim -s 1 -- "$tmp" || {
+            echo "snip-capture: grim failed to capture the outputs" >&2
+            exit 1
+        }
+        ;;
+esac
+
+# Prefer a snip next to this script (install.sh puts both in the same folder),
+# then whatever is on PATH; SNIP= overrides both (handy for tests).
+snip=${SNIP:-snip}
+if ! command -v -- "$snip" >/dev/null 2>&1; then
+    self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    if [ -x "$self_dir/snip" ]; then
+        snip=$self_dir/snip
+    fi
+fi
+if ! command -v -- "$snip" >/dev/null 2>&1; then
+    echo "snip-capture: snip not found (looked for '$snip' and next to this script)" >&2
+    exit 127
+fi
+
+exec "$snip" --captured "$tmp"
