@@ -56,7 +56,8 @@ no clipboard write, nothing saved to disk.
 | Ctrl+Q | quit |
 
 Tool letters and the editing shortcuts are ignored while the settings
-dialog is open, so its controls keep their own keys.
+dialog is open, and while the OCR panel's selectable text has focus: there
+Ctrl+C copies the selected text and the document keys stay quiet.
 
 ## Drawing tools
 

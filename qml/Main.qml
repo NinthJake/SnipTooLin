@@ -56,31 +56,45 @@ Window {
             settings.penWidth = width
     }
 
+    // True while the keyboard focus is inside the OCR panel's selectable text:
+    // Ctrl+C and undo belong to that text then, not to the document.
+    function focusIsInside(item) {
+        let focused = root.activeFocusItem
+        while (focused) {
+            if (focused === item)
+                return true
+            focused = focused.parent
+        }
+        return false
+    }
+    readonly property bool ocrTextFocused: ocr.panelVisible && focusIsInside(ocrPanel)
+
     // Keyboard map. Tool letters and editing shortcuts stay out of the way
-    // while the settings overlay is open, so its controls keep their own keys.
+    // while the settings overlay is open and while the OCR panel's selectable
+    // text has focus (there Ctrl+C copies the selection, not the image).
     Shortcut {
         sequences: [StandardKey.Copy]
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: app.copyToClipboard()
     }
     Shortcut {
         sequence: "Ctrl+S"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: saveDialog.open()
     }
     Shortcut {
         sequence: "Ctrl+Z"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: document.undo()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Z"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: document.redo()
     }
     Shortcut {
         sequence: "Ctrl+Y"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: document.redo()
     }
     Shortcut {
@@ -89,27 +103,27 @@ Window {
     }
     Shortcut {
         sequence: "P"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: root.activeTool = "pen"
     }
     Shortcut {
         sequence: "H"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: root.activeTool = "highlight"
     }
     Shortcut {
         sequence: "S"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: root.activeTool = "shape"
     }
     Shortcut {
         sequence: "B"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: root.activeTool = "blur"
     }
     Shortcut {
         sequence: "T"
-        enabled: !root.settingsOpen
+        enabled: !root.settingsOpen && !root.ocrTextFocused
         onActivated: root.activeTool = "text"
     }
     Shortcut {
