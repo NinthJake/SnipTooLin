@@ -215,6 +215,7 @@ Window {
         fillColor: root.shapeFillColor
         filled: root.shapeFilled
         shapeKind: root.shapeKind
+        highlightOpacity: settings.highlightOpacity
         blurMode: settings.blurMode
         blurStrength: settings.blurStrength
         blurSize: root.blurSize

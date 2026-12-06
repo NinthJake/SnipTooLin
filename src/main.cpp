@@ -726,7 +726,8 @@ int main(int argc, char *argv[])
         QString error;
         document.setDefaults(QColor(settings.penColor()), settings.penWidth(),
                              QColor(settings.highlightColor()),
-                             settings.highlightWidth(), settings.blurMode(),
+                             settings.highlightWidth(),
+                             settings.highlightOpacity(), settings.blurMode(),
                              settings.blurStrength());
         if (!loadScript(options.scriptFile, &ops, &error)
             || !document.applyScript(ops, &error)) {

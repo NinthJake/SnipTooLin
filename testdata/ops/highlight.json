@@ -1,6 +1,34 @@
 [
-  {"tool": "highlight", "color": "#ffeb3b", "width": 18,
-   "points": [[20, 50], [460, 50]]},
-  {"tool": "highlight", "width": 18,
-   "points": [[20, 110], [300, 110]]}
+ {
+  "tool": "highlight",
+  "width": 18,
+  "points": [
+   [
+    20,
+    50
+   ],
+   [
+    460,
+    50
+   ]
+  ],
+  "color": "#ffd60a",
+  "opacity": 0.75
+ },
+ {
+  "tool": "highlight",
+  "width": 18,
+  "points": [
+   [
+    20,
+    110
+   ],
+   [
+    300,
+    110
+   ]
+  ],
+  "color": "#ffd60a",
+  "opacity": 0.75
+ }
 ]

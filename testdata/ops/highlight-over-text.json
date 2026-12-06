@@ -1,3 +1,18 @@
 [
-  {"tool": "highlight", "width": 18, "points": [[20, 67], [680, 67]]}
+ {
+  "tool": "highlight",
+  "width": 18,
+  "points": [
+   [
+    20,
+    67
+   ],
+   [
+    680,
+    67
+   ]
+  ],
+  "color": "#ffd60a",
+  "opacity": 0.75
+ }
 ]

@@ -11,6 +11,7 @@ Item {
     property string tool: ""
     property color strokeColor: "#ffffff"
     property real strokeWidth: 4
+    property real highlightOpacity: 0.75
     property string blurMode: "scramble"
     property int blurStrength: 12
     property real blurSize: 48
@@ -177,7 +178,9 @@ Item {
                 return
             }
             document.annotations.beginStroke(canvas.tool, canvas.strokeColor,
-                                             canvas.strokeWidth, point.x, point.y)
+                                             canvas.strokeWidth,
+                                             canvas.highlightOpacity,
+                                             point.x, point.y)
         }
 
         onPositionChanged: (mouse) => {

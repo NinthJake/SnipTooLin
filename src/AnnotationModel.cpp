@@ -108,9 +108,9 @@ void drawAnnotation(QPainter &painter, const Annotation &annotation)
 
     QColor color = annotation.color;
     if (annotation.tool == Annotation::Tool::Highlight) {
-        // Flat, translucent yellow by default, multiplied so dark text below
-        // stays dark instead of being painted over.
-        color.setAlpha(qRound(255 * 0.35));
+        // Translucent multiply: the strength is a setting, and because it
+        // multiplies, dark text below stays dark instead of being painted over.
+        color.setAlpha(qRound(255 * qBound<qreal>(0.0, annotation.highlightOpacity, 1.0)));
         painter.setCompositionMode(QPainter::CompositionMode_Multiply);
     } else {
         color.setAlpha(255);
@@ -268,7 +268,8 @@ void AnnotationModel::appendAnnotation(const Annotation &annotation)
 }
 
 void AnnotationModel::beginStroke(const QString &tool, const QString &color,
-                                  qreal width, qreal x, qreal y)
+                                  qreal width, qreal highlightOpacity, qreal x,
+                                  qreal y)
 {
     Annotation::Tool parsedTool = Annotation::Tool::Pen;
     if (!Annotation::toolFromName(tool, &parsedTool)
@@ -284,6 +285,7 @@ void AnnotationModel::beginStroke(const QString &tool, const QString &color,
     m_active.tool = parsedTool;
     m_active.color = parsedColor;
     m_active.width = qMax<qreal>(0.5, width);
+    m_active.highlightOpacity = qBound<qreal>(0.0, highlightOpacity, 1.0);
     m_active.points = {QPointF(x, y)};
     m_drawing = true;
     emit strokeChanged();

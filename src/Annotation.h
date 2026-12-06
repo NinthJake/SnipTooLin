@@ -38,6 +38,7 @@ struct Annotation
 
     int strength = 0;         // blur radius / scramble block size
     BlurMode blurMode = BlurMode::Gaussian;
+    qreal highlightOpacity = 0.75; // multiply strength for the highlighter
 
     static QString toolName(Tool tool);
     static bool toolFromName(const QString &name, Tool *tool);

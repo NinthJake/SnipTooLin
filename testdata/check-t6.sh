@@ -109,7 +109,8 @@ done
 # the glyphs confuses tesseract, which made the old version flaky.)
 hl_text=$(ocr "$hl")
 case "$hl_text" in
-*"screen"*) ok "highlight alone leaves the text readable (test is meaningful)" ;;
+*"capture the screen"*"copy the result"*)
+    ok "highlight alone leaves the text readable (test is meaningful)" ;;
 *) bad "highlight alone already hides the text; the bake test proves nothing" ;;
 esac
 

@@ -249,12 +249,14 @@ void ImageDocument::commitAnnotation(const Annotation &annotation)
 
 void ImageDocument::setDefaults(const QColor &penColor, qreal penWidth,
                                 const QColor &highlightColor, qreal highlightWidth,
-                                const QString &blurMode, int blurStrength)
+                                qreal highlightOpacity, const QString &blurMode,
+                                int blurStrength)
 {
     m_penColor = penColor;
     m_penWidth = penWidth;
     m_highlightColor = highlightColor;
     m_highlightWidth = highlightWidth;
+    m_highlightOpacity = highlightOpacity;
     m_blurMode = blurMode;
     m_blurStrength = blurStrength;
 }
@@ -405,6 +407,16 @@ bool ImageDocument::applyScript(const QJsonArray &ops, QString *error)
                 return false;
             }
             annotation.color = color;
+
+            const double defaultOpacity = m_highlightOpacity;
+            const double opacity = op.value(QStringLiteral("opacity"))
+                                       .toDouble(defaultOpacity);
+            if (!qIsFinite(opacity) || opacity < 0.0 || opacity > 1.0) {
+                *error = QStringLiteral("op %1: opacity must be 0-1")
+                             .arg(index + 1);
+                return false;
+            }
+            annotation.highlightOpacity = opacity;
 
             const qreal defaultWidth =
                 highlight ? m_highlightWidth : m_penWidth;

@@ -52,7 +52,8 @@ public:
     // Defaults for --script ops that omit colour, size, mode or strength.
     void setDefaults(const QColor &penColor, qreal penWidth,
                      const QColor &highlightColor, qreal highlightWidth,
-                     const QString &blurMode, int blurStrength);
+                     qreal highlightOpacity, const QString &blurMode,
+                     int blurStrength);
     bool applyScript(const QJsonArray &ops, QString *error);
 
 signals:
@@ -89,6 +90,7 @@ private:
     QColor m_highlightColor;
     qreal m_penWidth = 0;
     qreal m_highlightWidth = 0;
+    qreal m_highlightOpacity = 0.75;
     QString m_blurMode;
     int m_blurStrength = 0;
 
