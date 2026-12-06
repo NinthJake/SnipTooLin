@@ -74,3 +74,52 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
   `itemPoint(ix, iy)` mapping between item and image pixels.
 - `qml/ToolBar.qml`, `qml/ToolStrip.qml` — header and left tool shell.
 - `testdata/sample.png` — 256×256 four-quadrant image for the dump test.
+
+## Capture
+
+`bin/snip-capture` wraps grim and slurp (both needed; `grim` and `slurp` packages):
+
+- `snip-capture area` — `slurp` selection, `grim -g`, then `snip --captured <png>`
+- `snip-capture output` — `grim` of all outputs, then `snip --captured <png>`
+
+`snip --captured` puts the image on the clipboard itself and auto-saves a copy
+when enabled; the script does not call `wl-copy`. Cancelling the selection (Esc,
+slurp exits non-zero) exits quietly: no window, no notification. Errors (grim
+failing, snip missing) go to stderr only.
+
+Each capture writes a temp PNG into `$XDG_RUNTIME_DIR/snip/` and execs
+`snip --captured <png>`. That flag makes snip own the temp file: it removes it
+when the window exits and on its error path. As a backstop, every capture sweeps
+files older than a day, so a killed snip leaves at most a day of captures.
+
+Geometry: `slurp` prints layout coordinates (`<x>,<y> <w>x<h>`), the same
+coordinate system `grim -g` expects. The script passes the string through
+untouched, so outputs left of or above the primary (negative `x`/`y`) crop
+correctly. A plain `grim -g "<same geometry>"` produced a byte-identical PNG in
+testing.
+
+HiDPI: `grim`'s default `-s` is the largest scale of *any* output, so on a
+mixed-DPI layout an area on a 1x monitor would come out at 2x size. The script
+passes `-s 1`, which keeps the PNG exactly the size of the selected region in
+layout coordinates (what slurp showed). On a scale-2 output that means the
+capture is downsampled to logical pixels; if you would rather keep physical
+pixels, read the output's scale from `hyprctl monitors -j` and pass it as `-s`,
+or drop the flag to get grim's default.
+
+### Installing the capture path
+
+`./install.sh` installs `snip` and `snip-capture` into `~/.local/bin` (it builds
+`snip` first if `build/snip` does not exist) and prints the Hyprland bindings:
+
+```lua
+hl.bind(mainMod .. " + P",         hl.dsp.exec_cmd("$HOME/.local/bin/snip-capture area"))
+hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("$HOME/.local/bin/snip-capture output"))
+```
+
+The full path matters: Hyprland's exec environment here does not have
+`~/.local/bin` in `PATH`, so a bare `snip-capture` would not be found (the
+`$HOME` is expanded by the shell Hyprland runs the command in). Reload or
+restart Hyprland afterwards. The script never edits `hyprland.lua`.
+
+`tests/capture/test.sh` exercises the script and the installer with fake
+grim/slurp/snip, no compositor needed.
