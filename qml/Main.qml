@@ -66,6 +66,8 @@ Window {
                 root.settingsOpen = false
             else if (document.annotations.drawing)
                 document.annotations.cancelStroke()
+            else if (ocr.panelVisible)
+                ocr.closePanel()
             else
                 root.close()
         }
@@ -108,7 +110,7 @@ Window {
 
         currentTool: root.activeTool
         onToolPicked: (tool) => {
-            if (root.isDrawingTool(tool))
+            if (root.isDrawingTool(tool) || tool === "text")
                 root.activeTool = tool
         }
     }
@@ -117,12 +119,22 @@ Window {
         id: canvas
         anchors.top: options.bottom
         anchors.left: strip.right
-        anchors.right: parent.right
+        anchors.right: ocr.panelVisible ? ocrPanel.left : parent.right
         anchors.bottom: parent.bottom
 
         tool: root.activeTool
         strokeColor: root.strokeColor
         strokeWidth: root.strokeWidth
+
+        onOcrRegionSelected: (x, y, width, height) =>
+            ocr.recognizeRegion(x, y, width, height)
+    }
+
+    OcrPanel {
+        id: ocrPanel
+        anchors.top: options.bottom
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
     }
 
     ColorDialog {

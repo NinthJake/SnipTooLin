@@ -88,7 +88,7 @@ recognition (both steps are switchable in `OcrEngine::Settings`). Exit codes:
 0 success, 2 bad arguments, 3 tesseract missing, 4 unreadable image. OCR writes
 nothing but a short-lived file under `$XDG_RUNTIME_DIR/snip/`.
 
-`testdata/ocr/` holds the four fixtures and the exact text each one contains
+`testdata/ocr/` holds the fixtures and the exact text each one contains
 (`*.expected.txt`); `tools/make_ocr_fixtures.cpp` regenerates them
 (`cmake -DSNIP_BUILD_FIXTURES=ON`).
 
@@ -111,6 +111,41 @@ image, with coordinates in image pixels:
 `testdata/README.md` documents the format and `testdata/check-t4.sh` runs the
 headless checks for the drawing tools.
 
+## Text extraction in the editor
+
+Pick the **T** button in the left strip, then drag a rectangle over the image.
+The crop is recognised on a worker thread, so the window keeps drawing, and the
+text appears in the panel on the right:
+
+- click a line to copy just that line; **Copy all** copies the whole text;
+- **Boxes** outlines each recognised word on the image, hidden by default;
+- the footer says how many words and lines were found; long text scrolls;
+- **Close** (or Esc) closes the panel, Esc again closes the window.
+
+The selection rectangle only exists while dragging. It is not an annotation: it
+never reaches the saved image, the dump or the undo stack.
+
+When tesseract is missing the panel shows the install hint and the rest of the
+editor keeps working.
+
+### Headless panel test hook
+
+```sh
+./build/snip --captured --ocr-panel 60,30,640,100 \
+    --dump panel.png testdata/ocr/sample1.png
+./build/snip --ocr panel.png | grep "Read the text inside the box."
+```
+
+`--ocr-panel X,Y,W,H` opens the window with the panel already holding that
+region's text (the same region as `--ocr --ocr-region`), and `--dump` waits for
+the result before grabbing. On `sample1.png` the rectangle covers only the first
+line. `tests/ocr/test.sh [path-to-snip]` repeats this round trip plus the
+fixture, timing and error checks.
+
+`tests/ui/test.sh [build-dir]` builds and runs an in-process input test: it
+clicks the Text tool and drags a region with `QTest::mouse*` straight into the
+Qt Quick window, so it needs no compositor and no `ydotool`.
+
 ## Install
 
 ```sh
@@ -126,16 +161,21 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
   undo/redo stack (API only, no tool uses it yet).
 - `src/OcrEngine.{h,cpp}` — tesseract via QProcess: plain text, word boxes,
   preprocessing.
+- `src/OcrController.{h,cpp}` — runs OCR off the GUI thread for the QML panel.
 - `qml/Main.qml` — window, shortcuts, save dialog, layout.
 - `qml/Canvas.qml` — fit-to-window canvas with `imagePoint(x, y)` /
-  `itemPoint(ix, iy)` mapping between item and image pixels.
+  `itemPoint(ix, iy)` mapping between item and image pixels, the pen strokes,
+  the OCR region drag and the word-box overlay.
 - `src/Annotation.h`, `src/AnnotationModel.{h,cpp}` — the annotation stack
   (pen/highlighter strokes), the undo history and the compositor.
+- `src/Settings.{h,cpp}` — the settings store behind the dialog and `--config-*`.
+- `qml/OcrPanel.qml` — the text panel on the right.
 - `qml/ToolBar.qml`, `qml/ToolStrip.qml` — header and left tool strip.
 - `qml/ToolOptions.qml` — colour swatches, custom colour and width slider.
 - `testdata/sample.png` — 256×256 four-quadrant image for the dump test.
 - `testdata/ops/`, `testdata/check-t4.sh` — scripted drawing ops and the
   headless checks for the tools.
+- `tests/ocr/test.sh` — OCR CLI, panel round trip and timing checks.
 
 ## Capture
 

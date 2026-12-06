@@ -143,6 +143,26 @@ void wideCapture(const QString &dir)
     saveExpected(dir + "/wide-1200.expected.txt", lines);
 }
 
+// 6. Fixes the region used by the --ocr-panel round trip in the README:
+//    60,30 640x100 holds only the first line.
+void sampleOne(const QString &dir)
+{
+    const QStringList lines = {
+        QStringLiteral("Read the text inside the box."),
+        QStringLiteral("Copy all puts every line on the clipboard."),
+        QStringLiteral("Click a line to copy just that line."),
+    };
+    QImage image(1000, 400, QImage::Format_RGB32);
+    image.fill(QColor(0xfa, 0xfa, 0xf7));
+    QPainter p(&image);
+    p.setPen(QColor(0x1f, 0x23, 0x28));
+    p.setFont(font(28));
+    drawLines(&p, 80, 50, 80, lines);
+    p.end();
+    save(image, dir + "/sample1.png");
+    saveExpected(dir + "/sample1.expected.txt", lines);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -158,5 +178,6 @@ int main(int argc, char **argv)
     smallText(dir);
     screenshotBlock(dir);
     wideCapture(dir);
+    sampleOne(dir);
     return 0;
 }
