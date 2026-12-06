@@ -1,0 +1,4 @@
+[
+  {"tool": "shape", "kind": "line", "x0": 30, "y0": 200, "x1": 230, "y1": 200,
+   "stroke": "#ffff00", "strokeWidth": 3, "fill": null}
+]

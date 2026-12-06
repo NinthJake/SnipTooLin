@@ -25,8 +25,16 @@ Window {
     readonly property real strokeWidth: activeTool === "highlight" ? settings.highlightWidth
                                                                   : settings.penWidth
 
+    // Shape style: own colours and width, kept for the session (the shape
+    // tool is not a brush, so it does not use the pen/highlighter settings).
+    property string shapeKind: "rect"
+    property bool shapeFilled: false
+    property color shapeStrokeColor: "#ff453a"
+    property color shapeFillColor: "#30d158"
+    property real shapeStrokeWidth: 3
+
     function isDrawingTool(tool) {
-        return tool === "pen" || tool === "highlight"
+        return tool === "pen" || tool === "highlight" || tool === "shape"
     }
 
     function setActiveColor(color) {
@@ -95,10 +103,26 @@ Window {
         tool: root.activeTool
         color: root.strokeColor
         strokeWidth: root.strokeWidth
+        shapeKind: root.shapeKind
+        shapeFilled: root.shapeFilled
+        shapeStrokeColor: root.shapeStrokeColor
+        shapeFillColor: root.shapeFillColor
+        shapeStrokeWidth: root.shapeStrokeWidth
 
         onColorPicked: (color) => root.setActiveColor(color)
         onWidthPicked: (width) => root.setActiveWidth(width)
         onCustomColorRequested: colorDialog.open()
+        onShapeKindPicked: (kind) => root.shapeKind = kind
+        onShapeFilledToggled: (filled) => {
+            root.shapeFilled = filled
+            if (!filled && root.shapeStrokeWidth < 1)
+                root.shapeStrokeWidth = 1
+        }
+        onShapeStrokePicked: (color) => root.shapeStrokeColor = color
+        onShapeFillPicked: (color) => root.shapeFillColor = color
+        onShapeStrokeWidthPicked: (width) => root.shapeStrokeWidth = width
+        onCustomShapeStrokeRequested: shapeStrokeDialog.open()
+        onCustomShapeFillRequested: shapeFillDialog.open()
     }
 
     ToolStrip {
@@ -123,8 +147,13 @@ Window {
         anchors.bottom: parent.bottom
 
         tool: root.activeTool
-        strokeColor: root.strokeColor
-        strokeWidth: root.strokeWidth
+        strokeColor: root.activeTool === "shape" ? root.shapeStrokeColor
+                                                  : root.strokeColor
+        strokeWidth: root.activeTool === "shape" ? root.shapeStrokeWidth
+                                                 : root.strokeWidth
+        fillColor: root.shapeFillColor
+        filled: root.shapeFilled
+        shapeKind: root.shapeKind
 
         onOcrRegionSelected: (x, y, width, height) =>
             ocr.recognizeRegion(x, y, width, height)
@@ -141,6 +170,18 @@ Window {
         id: colorDialog
         title: "Stroke colour"
         onAccepted: root.setActiveColor(selectedColor)
+    }
+
+    ColorDialog {
+        id: shapeStrokeDialog
+        title: "Shape outline colour"
+        onAccepted: root.shapeStrokeColor = selectedColor
+    }
+
+    ColorDialog {
+        id: shapeFillDialog
+        title: "Shape fill colour"
+        onAccepted: root.shapeFillColor = selectedColor
     }
 
     SettingsDialog {

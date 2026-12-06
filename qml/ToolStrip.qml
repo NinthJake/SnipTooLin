@@ -40,7 +40,7 @@ Item {
         ToolButton {
             symbol: "\u25C7" // shape
             tool: "shape"
-            placeholder: true
+            current: strip.currentTool === "shape"
         }
         ToolButton {
             symbol: "\u25CC" // blur

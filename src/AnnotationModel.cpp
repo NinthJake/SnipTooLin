@@ -27,8 +27,84 @@ QPainterPath strokePath(const QVector<QPointF> &points)
     return path;
 }
 
+void drawShape(QPainter &painter, const Annotation &annotation)
+{
+    if (annotation.points.size() < 2)
+        return;
+    const QPointF p0 = annotation.points.first();
+    const QPointF p1 = annotation.points.last();
+    const QRectF bounds = QRectF(p0, p1).normalized();
+
+    QColor stroke = annotation.color;
+    stroke.setAlpha(255);
+    QPen pen(stroke);
+    pen.setWidthF(qMax<qreal>(0.0, annotation.width));
+    pen.setJoinStyle(Qt::MiterJoin);
+    pen.setCapStyle(Qt::RoundCap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+
+    switch (annotation.shapeKind) {
+    case Annotation::ShapeKind::Rect:
+    case Annotation::ShapeKind::Ellipse:
+        if (annotation.fill.isValid()) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(annotation.fill);
+            if (annotation.shapeKind == Annotation::ShapeKind::Rect)
+                painter.drawRect(bounds);
+            else
+                painter.drawEllipse(bounds);
+        }
+        if (annotation.width > 0) {
+            painter.setPen(pen);
+            painter.setBrush(Qt::NoBrush);
+            if (annotation.shapeKind == Annotation::ShapeKind::Rect)
+                painter.drawRect(bounds);
+            else
+                painter.drawEllipse(bounds);
+        }
+        break;
+    case Annotation::ShapeKind::Line:
+        if (annotation.width <= 0)
+            return;
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(p0, p1);
+        break;
+    case Annotation::ShapeKind::Arrow: {
+        if (annotation.width <= 0)
+            return;
+        const QLineF line(p0, p1);
+        const qreal length = line.length();
+        if (length < 0.5)
+            return;
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(p0, p1);
+
+        // Head size follows the stroke width, but never outgrows the arrow.
+        const qreal headLength =
+            qMin(length, qMax<qreal>(6.0, annotation.width * 4.0));
+        const qreal halfWidth = headLength * 0.45;
+        const QPointF unit = (p1 - p0) / length;
+        const QPointF base = p1 - unit * headLength;
+        const QPointF normal(-unit.y(), unit.x());
+        QPolygonF head;
+        head << p1 << base + normal * halfWidth << base - normal * halfWidth;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(stroke);
+        painter.drawPolygon(head);
+        break;
+    }
+    }
+}
+
 void drawAnnotation(QPainter &painter, const Annotation &annotation)
 {
+    if (annotation.tool == Annotation::Tool::Shape) {
+        drawShape(painter, annotation);
+        return;
+    }
+
     QColor color = annotation.color;
     if (annotation.tool == Annotation::Tool::Highlight) {
         // Flat, translucent yellow by default, multiplied so dark text below
@@ -70,6 +146,8 @@ QString Annotation::toolName(Tool tool)
         return QStringLiteral("pen");
     case Tool::Highlight:
         return QStringLiteral("highlight");
+    case Tool::Shape:
+        return QStringLiteral("shape");
     }
     return {};
 }
@@ -83,6 +161,37 @@ bool Annotation::toolFromName(const QString &name, Tool *tool)
     if (name == QLatin1String("highlight") || name == QLatin1String("highlighter")) {
         *tool = Tool::Highlight;
         return true;
+    }
+    if (name == QLatin1String("shape")) {
+        *tool = Tool::Shape;
+        return true;
+    }
+    return false;
+}
+
+QString Annotation::shapeName(ShapeKind kind)
+{
+    switch (kind) {
+    case ShapeKind::Rect:
+        return QStringLiteral("rect");
+    case ShapeKind::Ellipse:
+        return QStringLiteral("ellipse");
+    case ShapeKind::Arrow:
+        return QStringLiteral("arrow");
+    case ShapeKind::Line:
+        return QStringLiteral("line");
+    }
+    return {};
+}
+
+bool Annotation::shapeFromName(const QString &name, ShapeKind *kind)
+{
+    for (const ShapeKind candidate : {ShapeKind::Rect, ShapeKind::Ellipse,
+                                      ShapeKind::Arrow, ShapeKind::Line}) {
+        if (name == shapeName(candidate)) {
+            *kind = candidate;
+            return true;
+        }
     }
     return false;
 }
@@ -106,8 +215,11 @@ void AnnotationModel::beginStroke(const QString &tool, const QString &color,
                           : QColor(QStringLiteral("#ff0000"));
     }
 
-    m_active = Annotation{parsedTool, parsedColor, qMax<qreal>(0.5, width),
-                          {QPointF(x, y)}};
+    m_active = Annotation();
+    m_active.tool = parsedTool;
+    m_active.color = parsedColor;
+    m_active.width = qMax<qreal>(0.5, width);
+    m_active.points = {QPointF(x, y)};
     m_drawing = true;
     emit strokeChanged();
 }
@@ -120,6 +232,36 @@ void AnnotationModel::appendStrokePoint(qreal x, qreal y)
     emit strokeChanged();
 }
 
+void AnnotationModel::beginShape(const QString &kind, const QString &stroke,
+                                 qreal strokeWidth, const QString &fill,
+                                 qreal x0, qreal y0, qreal x1, qreal y1)
+{
+    Annotation::ShapeKind parsedKind = Annotation::ShapeKind::Rect;
+    if (!Annotation::shapeFromName(kind, &parsedKind))
+        return;
+    const QColor strokeColor(stroke);
+    if (!strokeColor.isValid())
+        return;
+
+    m_active = Annotation();
+    m_active.tool = Annotation::Tool::Shape;
+    m_active.shapeKind = parsedKind;
+    m_active.color = strokeColor;
+    m_active.width = qMax<qreal>(0.0, strokeWidth);
+    m_active.fill = QColor(fill); // invalid when QML passes "" = transparent
+    m_active.points = {QPointF(x0, y0), QPointF(x1, y1)};
+    m_drawing = true;
+    emit strokeChanged();
+}
+
+void AnnotationModel::updateShape(qreal x0, qreal y0, qreal x1, qreal y1)
+{
+    if (!m_drawing || m_active.tool != Annotation::Tool::Shape)
+        return;
+    m_active.points = {QPointF(x0, y0), QPointF(x1, y1)};
+    emit strokeChanged();
+}
+
 void AnnotationModel::endStroke()
 {
     if (!m_drawing)
@@ -127,7 +269,13 @@ void AnnotationModel::endStroke()
     m_drawing = false;
     const Annotation finished = m_active;
     m_active = Annotation();
-    if (!finished.points.isEmpty())
+    bool keep = !finished.points.isEmpty();
+    if (finished.tool == Annotation::Tool::Shape) {
+        // A click (or a drag that returns to its anchor) is not a shape.
+        keep = keep && finished.points.size() >= 2
+               && finished.points.first() != finished.points.last();
+    }
+    if (keep)
         commit(finished);
     emit strokeChanged();
 }
@@ -233,6 +381,62 @@ bool AnnotationModel::applyScript(const QJsonArray &ops, QString *error)
         }
         if (toolName == QLatin1String("redo")) {
             redo();
+            continue;
+        }
+        if (toolName == QLatin1String("shape")) {
+            Annotation shape;
+            shape.tool = Annotation::Tool::Shape;
+            const QString kindName = op.value(QStringLiteral("kind")).toString();
+            if (!Annotation::shapeFromName(kindName, &shape.shapeKind)) {
+                *error = QStringLiteral(
+                             "op %1: kind must be rect, ellipse, arrow or line")
+                             .arg(index + 1);
+                return false;
+            }
+            const QJsonValue x0 = op.value(QStringLiteral("x0"));
+            const QJsonValue y0 = op.value(QStringLiteral("y0"));
+            const QJsonValue x1 = op.value(QStringLiteral("x1"));
+            const QJsonValue y1 = op.value(QStringLiteral("y1"));
+            if (!x0.isDouble() || !y0.isDouble() || !x1.isDouble() || !y1.isDouble()) {
+                *error = QStringLiteral("op %1: shape needs numeric x0, y0, x1, y1")
+                             .arg(index + 1);
+                return false;
+            }
+            shape.points = {QPointF(x0.toDouble(), y0.toDouble()),
+                            QPointF(x1.toDouble(), y1.toDouble())};
+
+            const QColor stroke(op.value(QStringLiteral("stroke")).toString());
+            if (!stroke.isValid()) {
+                *error = QStringLiteral("op %1: needs a stroke colour")
+                             .arg(index + 1);
+                return false;
+            }
+            shape.color = stroke;
+
+            const qreal strokeWidth =
+                op.value(QStringLiteral("strokeWidth")).toDouble(3.0);
+            const bool lineLike = shape.shapeKind == Annotation::ShapeKind::Line
+                                  || shape.shapeKind == Annotation::ShapeKind::Arrow;
+            if (!qIsFinite(strokeWidth) || strokeWidth < 0.0 || strokeWidth > 16.0
+                || (lineLike && strokeWidth <= 0.0)) {
+                *error = QStringLiteral("op %1: strokeWidth must be 0-16 "
+                                        "(positive for line/arrow)")
+                             .arg(index + 1);
+                return false;
+            }
+            shape.width = strokeWidth;
+
+            const QJsonValue fillValue = op.value(QStringLiteral("fill"));
+            if (!fillValue.isNull() && !fillValue.isUndefined()) {
+                const QColor fill(fillValue.toString());
+                if (!fill.isValid()) {
+                    *error = QStringLiteral("op %1: fill must be a colour or null")
+                                 .arg(index + 1);
+                    return false;
+                }
+                shape.fill = fill;
+            }
+            addAnnotation(shape);
             continue;
         }
 

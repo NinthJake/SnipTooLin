@@ -213,6 +213,120 @@ int main(int argc, char **argv)
               && ocr.error().isEmpty(),
           QStringLiteral("an empty crop finds no text"));
 
+    // --- shapes: drag, preview == release, undo, Shift/Alt, Esc -----------
+    // A 714x714 image lies 1:1 in the canvas below header/options, so image
+    // pixels can be checked directly.
+    ocr.closePanel();
+    QImage shapeBase(714, 714, QImage::Format_RGB32);
+    shapeBase.fill(QColor(QStringLiteral("#303030")));
+    document.setImage(shapeBase);
+    QTest::qWait(50);
+
+    QQuickItem *shapeButton = findByProperty(window->contentItem(), "symbol",
+                                             QStringLiteral("\u25C7"));
+    if (!shapeButton) {
+        std::fprintf(stderr, "the shape tool button is missing\n");
+        return 2;
+    }
+    const QPoint shapePoint = windowPoint(shapeButton, shapeButton->width() / 2,
+                                          shapeButton->height() / 2);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, shapePoint);
+    QTest::qWait(50);
+    check(canvas->property("tool").toString() == QLatin1String("shape"),
+          QStringLiteral("clicking the shape button selects the shape tool"));
+
+    window->setProperty("shapeKind", QStringLiteral("rect"));
+    window->setProperty("shapeFilled", true);
+    window->setProperty("shapeFillColor", QColor(QStringLiteral("#30d158")));
+    window->setProperty("shapeStrokeColor", QColor(QStringLiteral("#ff453a")));
+    window->setProperty("shapeStrokeWidth", 0.0);
+    QTest::qWait(30);
+
+    const QRectF shapeRect = canvas->property("imageRect").toRectF();
+    const qreal shapeScale = canvas->property("pixelScale").toDouble();
+    check(qFuzzyCompare(shapeScale, 1.0),
+          QStringLiteral("the 714x714 image is shown 1:1"));
+    const auto imagePos = [&](qreal x, qreal y) {
+        return windowPoint(canvas, shapeRect.x() + x * shapeScale,
+                           shapeRect.y() + y * shapeScale);
+    };
+    const auto pixel = [](const QImage &image, int x, int y) {
+        return image.pixelColor(x, y).rgb();
+    };
+
+    const QImage before = document.renderedImage();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, imagePos(20, 20));
+    QTest::qWait(20);
+    QTest::mouseMove(window, imagePos(70, 50));
+    QTest::qWait(20);
+    QTest::mouseMove(window, imagePos(120, 80));
+    QTest::qWait(20);
+    const QImage preview = document.renderedImage();
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, imagePos(120, 80));
+    QTest::qWait(20);
+    const QImage released = document.renderedImage();
+
+    check(preview == released,
+          QStringLiteral("live preview equals the released shape"));
+    check(pixel(released, 20, 20) == QColor(QStringLiteral("#30d158")).rgb()
+              && pixel(released, 119, 79) == QColor(QStringLiteral("#30d158")).rgb(),
+          QStringLiteral("filled rect covers its corners"));
+    check(pixel(released, 19, 20) == pixel(before, 19, 20)
+              && pixel(released, 120, 80) == pixel(before, 120, 80),
+          QStringLiteral("filled rect leaves 1 px outside untouched"));
+    check(document.canUndo(), QStringLiteral("one shape is one undo step"));
+    document.undo();
+    QTest::qWait(20);
+    check(document.renderedImage() == before,
+          QStringLiteral("undo restores the image"));
+    check(!document.canUndo(), QStringLiteral("undo empties the stack"));
+
+    // Shift/Alt are computed in shapeBounds(); QTest::mouseMove carries no
+    // modifiers, so drive the function directly.
+    const auto bounds = [&](QPointF anchor, QPointF current, bool shift, bool alt) {
+        QVariant result;
+        const bool invoked = QMetaObject::invokeMethod(
+            canvas, "shapeBounds", Q_RETURN_ARG(QVariant, result),
+            Q_ARG(QVariant, QVariant::fromValue(anchor)),
+            Q_ARG(QVariant, QVariant::fromValue(current)),
+            Q_ARG(QVariant, shift), Q_ARG(QVariant, alt));
+        return invoked ? result.toList() : QVariantList();
+    };
+
+    QVariantList square = bounds(QPointF(20, 20), QPointF(120, 60), true, false);
+    check(square.size() == 2
+              && square.at(0).toPointF() == QPointF(20, 20)
+              && square.at(1).toPointF() == QPointF(120, 120),
+          QStringLiteral("Shift turns a 100x40 drag into a 100x100 square"));
+
+    QVariantList centred = bounds(QPointF(70, 70), QPointF(90, 85), false, true);
+    check(centred.size() == 2
+              && centred.at(0).toPointF() == QPointF(50, 55)
+              && centred.at(1).toPointF() == QPointF(90, 85),
+          QStringLiteral("Alt grows the shape from the press point"));
+
+    canvas->setProperty("shapeKind", QStringLiteral("line"));
+    QVariantList diagonal = bounds(QPointF(10, 10), QPointF(100, 50), true, false);
+    check(diagonal.size() == 2
+              && diagonal.at(1).toPointF().x() == diagonal.at(1).toPointF().y(),
+          QStringLiteral("Shift snaps a line to 45 degrees"));
+    canvas->setProperty("shapeKind", QStringLiteral("rect"));
+
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, imagePos(150, 150));
+    QTest::qWait(20);
+    QTest::mouseMove(window, imagePos(200, 200));
+    QTest::qWait(20);
+    check(document.annotations()->isDrawing(),
+          QStringLiteral("a shape drag is in progress"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::qWait(30);
+    check(!document.annotations()->isDrawing(),
+          QStringLiteral("Esc cancels the shape in progress"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, imagePos(200, 200));
+    QTest::qWait(20);
+    check(document.renderedImage() == before && !document.canUndo(),
+          QStringLiteral("a cancelled shape leaves no pixels and no undo step"));
+
     if (failures == 0)
         std::printf("all UI input checks passed\n");
     return failures == 0 ? 0 : 1;

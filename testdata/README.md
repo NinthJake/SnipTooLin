@@ -23,8 +23,8 @@ operation:
  "points": [[20, 20], [50, 50], [200, 200]]}
 ```
 
-- `tool`: `pen`, `highlight`, or `undo` (undoes the previous op); unknown
-  tools are an error.
+- `tool`: `pen`, `highlight`, `shape`, or `undo` (undoes the previous op);
+  unknown tools are an error.
 - `color`: any `#rgb`/`#rrggbb` value. Pen strokes are opaque; the
   highlighter is always 35 % alpha and multiplied over the image.
 - `width`: stroke width in **image** pixels. Omitted `color`/`width` use the
@@ -33,6 +33,32 @@ operation:
   A single point draws a dot, more points get the same smoothing as the UI.
 
 Coordinates are in the loaded image's pixels, never the window's.
+
+### Shape operations
+
+```json
+{"tool": "shape", "kind": "rect", "x0": 20, "y0": 20, "x1": 120, "y1": 80,
+ "stroke": "#ff0000", "strokeWidth": 3, "fill": "#00ff00"}
+```
+
+- `kind`: `rect`, `ellipse`, `arrow` or `line`. `x0,y0` and `x1,y1` are
+  opposite corners for rectangles/ellipses and the two ends for lines/arrows.
+- `stroke`: outline colour, required. `strokeWidth`: outline width in image
+  pixels, default 3, allowed 0–16; lines and arrows need a positive width,
+  while a filled rectangle/ellipse with width 0 has no border.
+- `fill`: fill colour, or `null`/absent for a transparent shape. Lines and
+  arrows ignore it.
+
+The shipped ops:
+
+- `shape-filled-rect.json` — green filled rectangle with no border,
+  (20,20)→(120,80).
+- `shape-outline-rect.json` — 3 px blue outline, same bounds, transparent
+  inside.
+- `shape-ellipse.json` — cyan filled ellipse inside (140,20)→(240,120).
+- `shape-arrow.json` — 4 px magenta arrow (30,150)→(230,150).
+- `shape-line.json` — 3 px yellow line (30,200)→(230,200).
+- `shape-undo.json` — a filled rectangle followed by `{"tool":"undo"}`.
 
 The shipped ops:
 
@@ -70,10 +96,31 @@ Over pure white that gives (255, 248, 187): green and blue drop, red stays
 is "no pixel equals the fully yellow (255,235,59)" and "blue drops", not
 "every channel drops".
 
+## `check-t5.sh`
+
+```sh
+testdata/check-t5.sh ./build/snip
+```
+
+It makes a 714×714 grey base image in its temp directory (the dump window fits
+that 1:1 below the header and options bar, so edge pixels are not resampled),
+then runs the six shape ops and checks: filled rectangle corners and the four
+1-px-outside edges, solid fill interior, outline rectangle interior untouched,
+ellipse bounding-box corners untouched, arrow shaft and head, straight line,
+undo, and invalid ops (bad kind, zero-width line, bad fill, missing
+coordinates/stroke) failing with a message.
+
 ## Interactive checks
 
-The dump path cannot see the mouse. For a live check, drag in the window and
-compare a screen capture with the pointer path; the mapping is
-`imagePoint()/itemPoint()` in `qml/Canvas.qml`, and stroke widths are stored in
-image pixels. `ydotool` at window scales 2.4× and the 24 px slider were used
-during development to confirm the stroke sits exactly under the pointer.
+The dump path cannot see the mouse, but `tests/ui` drives QTest input straight
+at the window (no compositor): it covers the text-tool drag and the shape drag,
+preview-vs-release, the Shift/Alt bounds and Esc cancelling a shape. For a
+real-compositor check, drag in the window and compare a screen capture with the
+pointer path; the mapping is `imagePoint()/itemPoint()` in `qml/Canvas.qml`, and
+stroke widths are stored in image pixels. `ydotool` at window scales 2.4× and
+the 24 px slider were used during development to confirm the stroke sits
+exactly under the pointer.
+
+For shapes, a drag with Shift gives a square/circle (or a 45° line), Alt grows
+from the press point as centre, and a dump after release must equal `--script`
+with the same final bounds (0 AE).
