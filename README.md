@@ -243,10 +243,11 @@ tests/run-all.sh /tmp/snip-build
 ```
 
 `run-all.sh` runs the capture/install checks, OCR checks, settings checks, the
-tool checks (`testdata/check-t4.sh` … `check-t6.sh`), the window checks, the
-end-to-end suite and the in-process UI test. It needs ImageMagick, tesseract and `desktop-file-validate`
-(optional; the install test uses it when present). On this machine it takes
-about half a minute.
+tool checks (`testdata/check-t4.sh` … `check-t6.sh`, `check-t9.sh`), the window
+checks, the end-to-end suite and the in-process UI test. It needs ImageMagick,
+tesseract, jq, and either GNU time (`/usr/bin/time -v`) or python3 for the RSS
+probe in `check-t9.sh`; `desktop-file-validate` is used when present. On this
+machine it takes under a minute.
 
 Individual suites and hooks:
 
