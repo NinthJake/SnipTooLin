@@ -10,6 +10,7 @@
 #include "Settings.h"
 #include "WindowGeometry.h"
 
+#include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -509,6 +510,37 @@ int main(int argc, char **argv)
     while (timer.elapsed() < 5000 && !(ocr.panelVisible() && !ocr.busy()))
         QTest::qWait(50);
     check(ocr.panelVisible(), QStringLiteral("the panel is open again"));
+
+    // Ctrl+C with the focus in the panel's selectable text must not copy the
+    // image; the document shortcut steps aside for the text.
+    QQuickItem *textLine = findByProperty(window->contentItem(), "selectByMouse", true);
+    if (textLine)
+        textLine->forceActiveFocus();
+    QTest::qWait(50);
+    const int copiesBeforeText = fakeApp.copies;
+    if (textLine) {
+        QMetaObject::invokeMethod(textLine, "selectAll");
+        QTest::qWait(20);
+    }
+    pressKey(Qt::Key_C, Qt::ControlModifier);
+    check(!textLine || fakeApp.copies == copiesBeforeText,
+          QStringLiteral("Ctrl+C in the OCR text does not copy the image"));
+    check(!textLine
+              || QGuiApplication::clipboard()->text()
+                     == textLine->property("text").toString(),
+          QStringLiteral("Ctrl+C in the OCR text copies the selected text"));
+
+    // Tool letters and save stay inactive while the text has focus.
+    const QString toolBeforeText = canvas->property("tool").toString();
+    pressKey(Qt::Key_H);
+    check(canvas->property("tool").toString() == toolBeforeText,
+          QStringLiteral("tool keys are ignored while the OCR text has focus"));
+    pressKey(Qt::Key_S, Qt::ControlModifier);
+    QTest::qWait(80);
+    QObject *saveWhileText = window->findChild<QObject *>(QStringLiteral("saveDialog"));
+    check(!saveWhileText || !saveWhileText->property("visible").toBool(),
+          QStringLiteral("Ctrl+S is ignored while the OCR text has focus"));
+
     pressKey(Qt::Key_Escape);
     QTest::qWait(50);
     check(!ocr.panelVisible() && window->isVisible(),
