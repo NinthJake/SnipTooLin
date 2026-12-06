@@ -57,4 +57,28 @@ if(SNIP_BUILD_FIXTURES)
     target_link_libraries(make_ocr_fixtures PRIVATE Qt6::Gui)
 endif()
 
+# In-process Qt Quick input checks: no compositor, no ydotool.
+option(SNIP_BUILD_UI_TESTS "Build the in-process QML input tests under tests/ui/" OFF)
+if(SNIP_BUILD_UI_TESTS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(snip_ui_test
+        tests/ui/snip_ui_test.cpp
+        src/AnnotationModel.cpp
+        src/AnnotationModel.h
+        src/ImageDocument.cpp
+        src/ImageDocument.h
+        src/OcrController.cpp
+        src/OcrController.h
+        src/OcrEngine.cpp
+        src/OcrEngine.h
+        src/Settings.cpp
+        src/Settings.h
+    )
+    target_include_directories(snip_ui_test PRIVATE src)
+    target_compile_definitions(snip_ui_test PRIVATE
+        SNIP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(snip_ui_test PRIVATE
+        Qt6::Quick Qt6::Qml Qt6::Concurrent Qt6::Test)
+endif()
+
 install(TARGETS snip RUNTIME DESTINATION bin)

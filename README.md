@@ -142,6 +142,10 @@ the result before grabbing. On `sample1.png` the rectangle covers only the first
 line. `tests/ocr/test.sh [path-to-snip]` repeats this round trip plus the
 fixture, timing and error checks.
 
+`tests/ui/test.sh [build-dir]` builds and runs an in-process input test: it
+clicks the Text tool and drags a region with `QTest::mouse*` straight into the
+Qt Quick window, so it needs no compositor and no `ydotool`.
+
 ## Install
 
 ```sh
