@@ -2,6 +2,7 @@
 
 #include <QBuffer>
 #include <QDateTime>
+#include <QFile>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
@@ -25,18 +26,22 @@ struct Options
     QString inputFile;
     QString dumpFile;
     bool dump = false;
+    bool captured = false;
     bool help = false;
 };
 
 void printUsage()
 {
     qInfo().noquote()
-        << "usage: snip [<file.png>]\n"
+        << "usage: snip [--captured] [<file.png>]\n"
            "       snip --dump <out.png> <file.png>\n"
            "\n"
-           "  <file.png>   image to open (default: read an image from the clipboard)\n"
-           "  --dump OUT   render the editor window offscreen to OUT and exit\n"
-           "  -h, --help   show this help";
+           "  <file.png>    image to open (default: read an image from the clipboard)\n"
+           "  --captured    mark the image as a fresh capture: copy it to the clipboard,\n"
+           "                auto-save it and delete its $XDG_RUNTIME_DIR/snip temp file\n"
+           "                on exit (snip-capture passes this)\n"
+           "  --dump OUT    render the editor window offscreen to OUT and exit\n"
+           "  -h, --help    show this help";
 }
 
 // Parses argv without touching Qt so that the platform can be chosen before
@@ -52,6 +57,8 @@ bool parseOptions(const QStringList &args, Options *options)
             }
             options->dump = true;
             options->dumpFile = args.at(++i);
+        } else if (arg == QLatin1String("--captured")) {
+            options->captured = true;
         } else if (arg == QLatin1String("--help") || arg == QLatin1String("-h")) {
             options->help = true;
         } else if (arg.startsWith(QLatin1Char('-'))) {
@@ -191,6 +198,27 @@ QString autosaveCapture(const QImage &image)
     return path;
 }
 
+// snip-capture puts its temp PNGs in $XDG_RUNTIME_DIR/snip/. --captured may
+// delete those files when the window closes, but never a user's own image.
+bool isCaptureTemp(const QString &path)
+{
+    const QString runtimeDir =
+        QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (runtimeDir.isEmpty())
+        return false;
+    const QString tempDir =
+        QFileInfo(QDir(runtimeDir).filePath(QStringLiteral("snip"))).canonicalFilePath();
+    const QString canonical = QFileInfo(path).canonicalFilePath();
+    return !tempDir.isEmpty() && !canonical.isEmpty()
+           && canonical.startsWith(tempDir + QLatin1Char('/'));
+}
+
+void removeCaptureTemp(const QString &path)
+{
+    if (isCaptureTemp(path))
+        QFile::remove(path);
+}
+
 // QML-facing actions that need process or file I/O, which QML cannot do.
 class AppController : public QObject
 {
@@ -268,23 +296,34 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("snip"));
     QGuiApplication::setDesktopFileName(QStringLiteral("snip"));
 
+    QString inputPath;
     QImage image;
     if (!options.inputFile.isEmpty()) {
-        const QString path = QFileInfo(options.inputFile).absoluteFilePath();
-        if (!QFileInfo::exists(path)) {
+        inputPath = QFileInfo(options.inputFile).absoluteFilePath();
+        if (!QFileInfo::exists(inputPath)) {
             qCritical().noquote() << "snip: no such file:" << options.inputFile;
+            if (options.captured)
+                removeCaptureTemp(inputPath);
             return 1;
         }
-        image = QImage(path);
+        image = QImage(inputPath);
         if (image.isNull()) {
             qCritical().noquote()
                 << "snip: not a readable image:" << options.inputFile;
+            if (options.captured)
+                removeCaptureTemp(inputPath);
             return 1;
         }
     } else {
         image = imageFromClipboard();
         if (image.isNull())
             return 2;
+    }
+
+    // A capture owns its temp file: drop it when the window closes.
+    if (options.captured) {
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, &app,
+                         [inputPath]() { removeCaptureTemp(inputPath); });
     }
 
     ImageDocument document;
@@ -300,11 +339,15 @@ int main(int argc, char *argv[])
     engine.loadFromModule("Snip", "Main");
     if (engine.rootObjects().isEmpty()) {
         qCritical("snip: could not create the window");
+        if (options.captured)
+            removeCaptureTemp(inputPath);
         return 1;
     }
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     if (!window) {
         qCritical("snip: root object is not a window");
+        if (options.captured)
+            removeCaptureTemp(inputPath);
         return 1;
     }
     window->setTitle(QString::fromLatin1(kWindowTitle));
@@ -349,15 +392,19 @@ int main(int argc, char *argv[])
 
     window->show();
 
-    // Keep the SUPER+P workflow: the loaded screenshot stays on the clipboard.
-    QString clipboardError;
-    if (!copyImageToClipboard(image, &clipboardError))
-        qWarning("snip: %s", qUtf8Printable(clipboardError));
+    // Only a fresh capture has side effects. Opening an existing image with
+    // `snip file.png` must not touch the clipboard or write anything.
+    if (options.captured) {
+        // Keep the SUPER+P workflow: the screenshot stays on the clipboard.
+        QString clipboardError;
+        if (!copyImageToClipboard(image, &clipboardError))
+            qWarning("snip: %s", qUtf8Printable(clipboardError));
 
-    // Every capture is kept on disk as well (unless autosave is off).
-    const QString autosaved = autosaveCapture(image);
-    if (!autosaved.isEmpty())
-        qInfo().noquote() << "snip: autosaved" << autosaved;
+        // Every capture is kept on disk as well (unless autosave is off).
+        const QString autosaved = autosaveCapture(image);
+        if (!autosaved.isEmpty())
+            qInfo().noquote() << "snip: autosaved" << autosaved;
+    }
 
     return app.exec();
 }
