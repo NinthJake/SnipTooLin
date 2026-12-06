@@ -36,9 +36,11 @@ Item {
     readonly property size imageSize: document.imageSize
     readonly property bool hasImage: imageSize.width > 0 && imageSize.height > 0
 
-    // Image pixels per canvas item pixel.
+    // Image pixels per canvas item pixel. Fit the image into the canvas, but
+    // never enlarge it beyond 1:1: a 100x100 capture opens at its own size in
+    // the minimum window instead of being blown up.
     readonly property real pixelScale: hasImage
-        ? Math.min(width / imageSize.width, height / imageSize.height)
+        ? Math.min(1, Math.min(width / imageSize.width, height / imageSize.height))
         : 1
 
     // Where the image sits inside this item (item coordinates).

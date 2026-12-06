@@ -29,16 +29,25 @@ bbox() { # <file> <srgb(...)> -> WxH+X+Y of pixels with exactly that colour
 
 pixel() { magick "$1" -format "%[pixel:p{$2,$3}]" info:; }
 
-layout() { # <file> <image-width> <image-height>; sets SCALE IX IY
-    local geom cw ch cx cy
+color_bbox() { # <file> <srgb(...)> -> WxH+X+Y of pixels with exactly that colour
+    magick "$1" -alpha off -fill black +opaque "$2" -fill white -opaque "$2" \
+           -format '%@' info:
+}
+
+layout() { # <file> <imgW> <imgH> <ref srgb> <refW> <refH>; sets SCALE IX IY
+    # Find the canvas, then the image rectangle from a known image colour
+    # (the image is centred and never enlarged past 1:1, so the canvas bbox
+    # alone no longer tells the image position).
+    local geom cw ch cx cy ref qw qh qx qy
     geom=$(bbox "$1" 'srgb(20,21,24)')
     IFS='x+' read -r cw ch cx cy <<<"$geom"
-    SCALE=$(awk -v cw="$cw" -v ch="$ch" -v iw="$2" -v ih="$3" \
-            'BEGIN { s = cw/iw; if (ch/ih < s) s = ch/ih; printf "%.6f", s }')
-    IX=$(awk -v cx="$cx" -v cw="$cw" -v s="$SCALE" -v iw="$2" \
-         'BEGIN { printf "%d", cx + (cw - iw*s)/2 }')
-    IY=$(awk -v cy="$cy" -v ch="$ch" -v s="$SCALE" -v ih="$3" \
-         'BEGIN { printf "%d", cy + (ch - ih*s)/2 }')
+    magick "$1" -crop "${cw}x${ch}+${cx}+${cy}" +repage "$tmp/layout-canvas.png"
+    ref=$(color_bbox "$tmp/layout-canvas.png" "$4")
+    IFS='x+' read -r qw qh qx qy <<<"$ref"
+    SCALE=$(awk -v qw="$qw" -v qh="$qh" -v rw="$5" -v rh="$6" \
+            'BEGIN { s = qw/rw; if (qh/rh < s) s = qh/rh; printf "%.6f", s }')
+    IX=$((cx + qx))
+    IY=$((cy + qy))
 }
 
 sx() { awk -v base="$IX" -v s="$SCALE" -v v="$1" 'BEGIN { printf "%d", base + v*s }'; }
@@ -56,7 +65,7 @@ sample_base=$tmp/sample-base.png
 sample_pen=$tmp/sample-pen.png
 "$SNIP" --dump "$sample_base" testdata/sample.png
 "$SNIP" --script testdata/ops/pen-red.json --dump "$sample_pen" testdata/sample.png
-layout "$sample_base" 256 256
+layout "$sample_base" 256 256 'srgb(198,40,40)' 128 128
 
 diagonal_ok=1
 for t in 0.15 0.35 0.55 0.75 0.9; do
@@ -90,7 +99,7 @@ untouched 215 215 35 35 "the bottom-right corner"
 
 sample_undo=$tmp/sample-undo.png
 "$SNIP" --script testdata/ops/undo.json --dump "$sample_undo" testdata/sample.png
-layout "$sample_base" 256 256
+layout "$sample_base" 256 256 'srgb(198,40,40)' 128 128
 c=$(pixel "$sample_undo" "$(sx 40)" "$(sy 100)")
 [ "$c" = "srgb(255,0,0)" ] && ok "undo keeps the first stroke" \
                            || bad "first stroke missing after undo: $c"
@@ -104,7 +113,7 @@ text_base=$tmp/text-base.png
 text_hl=$tmp/text-hl.png
 "$SNIP" --dump "$text_base" testdata/text-fixture.png
 "$SNIP" --script testdata/ops/highlight.json --dump "$text_hl" testdata/text-fixture.png
-layout "$text_base" 480 160
+layout "$text_base" 480 160 'srgb(255,255,255)' 480 160
 
 bx=$(sx 20); by=$(sy 41); bw=$(sd 440); bh=$(sd 18)
 mean() { magick "$1" -crop "${bw}x${bh}+${bx}+${by}" +repage \
@@ -139,7 +148,7 @@ yellow=$(magick "$text_hl" -crop "${bw}x${bh}+${bx}+${by}" +repage \
 
 width_dump=$tmp/width24.png
 "$SNIP" --script testdata/ops/width24.json --dump "$width_dump" testdata/sample.png
-layout "$sample_base" 256 256
+layout "$sample_base" 256 256 'srgb(198,40,40)' 128 128
 
 colx=$(sx 170)
 coly=$(sy 30)

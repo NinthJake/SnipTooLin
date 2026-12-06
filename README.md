@@ -75,8 +75,9 @@ stderr and a non-zero exit status.
 
 Renders the window content offscreen (`QT_QPA_PLATFORM=offscreen`, software
 renderer), writes a 1280×800 PNG of the whole window — header, tool strip and
-the image fitted and centred — and exits 0. `--dump` writes no clipboard or
-auto-save files.
+the image fitted and centred, never enlarged past 1:1 — and exits 0. Dumps are
+always rendered at scale factor 1, so `QT_SCALE_FACTOR` does not change their
+size. `--dump` writes no clipboard or auto-save files.
 
 ## OCR (text extraction)
 
@@ -199,6 +200,10 @@ The QML files are compiled into the binary, so `snip` has no runtime data files.
 
 - `snip-capture area` — `slurp` selection, `grim -g`, then `snip --captured <png>`
 - `snip-capture output` — `grim` of all outputs, then `snip --captured <png>`
+
+It also passes the capture's layout origin (`--origin X,Y`), so the editor
+opens on the output that was captured rather than wherever focus happens to be
+(see "Window behaviour").
 
 `snip --captured` puts the image on the clipboard itself and auto-saves a copy
 when enabled; the script does not call `wl-copy`. Cancelling the selection (Esc,
@@ -325,3 +330,34 @@ header and 40 px options bar fits it 1:1, so edge pixels are not resampled.
 no ydotool): it clicks the shape tool, drags a filled rectangle on a 714×714
 image, and checks preview == release, the Shift square/45° bounds, Alt from the
 centre, and Esc cancelling the shape.
+
+## Window behaviour
+
+The editor sizes itself to the image and the output it opens on. Images are
+fitted into the output's usable area with the editor chrome and a margin, and
+never enlarged past 1:1: a 100x100 capture opens in the 640x420 minimum
+window, and a 7680x1440 full-desktop capture is fitted to one 2560x1440
+output (a 2560x582 window here) instead of spanning all three. The window
+never exceeds the output's usable area and keeps the image aspect.
+
+`snip-capture` passes the region's layout origin; the editor picks the output
+whose physical layout rectangle contains it and opens there, floating and
+centred. Wayland clients cannot position themselves, so on Hyprland the editor
+asks the compositor through `hyprctl` to float, resize, move and centre its own
+window after it maps; other compositors keep their own placement. Opening a
+file directly (no capture origin) leaves placement to the compositor.
+
+The title reads `snip — <file> (<w>x<h>)`, or `clipboard` when the image came
+from the clipboard.
+
+`QT_SCALE_FACTOR` 1.5 and 2: pointer positions are mapped to image pixels in
+logical coordinates, so strokes, shape edges and OCR regions land on the same
+image pixels at any scale factor; the in-process UI test runs at 1, 1.5 and 2.
+`--dump` always renders at 1x, so its 1280x800 output is stable.
+
+Checks:
+
+```sh
+tests/window/test.sh ./build/snip   # dump size, scale invariance, aspect
+tests/ui/test.sh                    # window size rules + live input, at 1/1.5/2
+```

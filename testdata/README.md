@@ -89,8 +89,9 @@ Run from the repository root with the binary to test:
 testdata/check-t4.sh ./build/snip
 ```
 
-It dumps unedited and edited images, derives the image rectangle from the
-dump the same way `Canvas.qml` lays it out, and checks:
+It dumps unedited and edited images, derives the image rectangle from a known
+image colour in the dump (images are centred and never enlarged past 1:1, so
+the canvas alone no longer shows where the image sits), and checks:
 
 - the pen stroke is red along the diagonal and three areas away from it are
   pixel-identical to the unedited dump;
@@ -139,6 +140,14 @@ Redaction checks on `ocr/ui-light.png`, using ImageMagick and `snip --ocr`:
   unedited dump; the options bar and tool strip are unchanged;
 - undo after a redaction restores the image rectangle exactly (the header
   differs because Redo becomes enabled; only the image is compared).
+
+## `tests/window/test.sh`
+
+No compositor needed: it dumps `sample.png` at scale factors 1, 1.5 and 2,
+checks the PNGs are 1280x800 and pixel-identical (including a scripted stroke),
+then dumps a 100x100 and a 7680x1440 image and checks the fitted image in the
+dump keeps its aspect within one image pixel. The window size rules are checked
+in `tests/ui` through `src/WindowGeometry.h`.
 
 ## Interactive checks
 
