@@ -159,7 +159,7 @@ written as you make them and apply to the next capture, no restart needed.
 | `pen/color` | `#ff453a` | pen colour |
 | `pen/width` | `4` | pen width, 1-64 |
 | `highlight/color` | `#ffd60a` | highlighter colour |
-| `highlight/width` | `16` | highlighter width, 1-64 |
+| `highlight/width` | `18` | highlighter width, 1-64 |
 | `blur/mode` | `blur` | `blur` or `scramble` |
 | `blur/strength` | `12` | blur strength, 1-64 |
 

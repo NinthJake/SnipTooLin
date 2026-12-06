@@ -84,7 +84,7 @@ private:
     QString m_penColor;
     int m_penWidth = 4;
     QString m_highlightColor;
-    int m_highlightWidth = 16;
+    int m_highlightWidth = 18;
     QString m_blurMode;
     int m_blurStrength = 12;
 };

@@ -145,7 +145,7 @@ Settings::Settings(QObject *parent)
     m_penWidth = parseIntValue(read(kPenWidthKey, 4), 4, minBrushWidth, maxBrushWidth);
     m_highlightColor = colorValue(read(kHighlightColorKey, kDefaultHighlightColor),
                                   kDefaultHighlightColor);
-    m_highlightWidth = parseIntValue(read(kHighlightWidthKey, 16), 16,
+    m_highlightWidth = parseIntValue(read(kHighlightWidthKey, 18), 18,
                                      minBrushWidth, maxBrushWidth);
     m_blurMode = read(kBlurModeKey, QStringLiteral("blur")).toString().trimmed().toLower();
     if (!isBlurMode(m_blurMode))
