@@ -310,6 +310,18 @@ else
     notok "uninstall: second run is a no-op"
 fi
 
+# A prefix that held only snip is removed entirely (rmdir is non-destructive,
+# so ~/.local with other programs survives).
+solo=$tmp/solo-prefix
+if PREFIX=$solo HOME=$tmp/home "$inst/install.sh" > /dev/null 2>&1 \
+    && [ -d "$solo" ]; then
+    PREFIX=$solo HOME=$tmp/home "$inst/install.sh" --uninstall > /dev/null 2>&1
+    [ ! -e "$solo" ] && ok "uninstall: empty prefix removed" \
+                      || notok "uninstall: empty prefix left behind"
+else
+    notok "uninstall: empty prefix removed (install failed)"
+fi
+
 # --- install.sh: default prefix is ~/.local ---------------------------------
 home2=$tmp/home2
 if HOME=$home2 "$inst/install.sh" > /dev/null 2>&1 \

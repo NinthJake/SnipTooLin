@@ -52,9 +52,10 @@ if [ "$mode" = uninstall ]; then
     # that held only snip disappears while ~/.local with other apps is kept.
     for dir in bin share/applications \
                share/icons/hicolor/scalable/apps share/icons/hicolor/scalable \
-               share/icons/hicolor share/icons share/snip; do
+               share/icons/hicolor share/icons share/snip share; do
         rmdir -- "$prefix/$dir" 2>/dev/null || true
     done
+    rmdir -- "$prefix" 2>/dev/null || true
     echo "uninstalled snip from $prefix"
     exit 0
 fi
