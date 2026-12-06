@@ -3,9 +3,12 @@
 #include <QColor>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QVariant>
+
+#include <cstdio>
 
 namespace {
 
@@ -79,6 +82,48 @@ bool isBlurMode(const QString &mode)
     return mode == QLatin1String("blur") || mode == QLatin1String("scramble");
 }
 
+// Warnings go straight to stderr: Qt sends its log to journald on this system
+// when stderr is a pipe, and a corrupt config is worth seeing in the terminal.
+void logWarning(const QString &message)
+{
+    const QByteArray bytes = message.toLocal8Bit();
+    fwrite(bytes.constData(), 1, size_t(bytes.size()), stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
+// QSettings is lenient: it silently ignores lines it cannot parse. Detect a
+// file that is not INI at all so the app can say so and keep using defaults.
+bool iniLooksBroken(const QString &path)
+{
+    QFile file(path);
+    if (!file.exists())
+        return false;
+    if (!file.open(QIODevice::ReadOnly))
+        return true;
+    const QByteArray data = file.readAll();
+    if (data.contains('\0'))
+        return true;
+    const QString text = QString::fromUtf8(data);
+    if (text.contains(QChar::ReplacementCharacter))
+        return true;
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#'))
+            || trimmed.startsWith(QLatin1Char(';')))
+            continue;
+        if (trimmed.startsWith(QLatin1Char('['))) {
+            if (!trimmed.endsWith(QLatin1Char(']')))
+                return true;
+            continue;
+        }
+        if (!trimmed.contains(QLatin1Char('=')))
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 Settings::Settings(QObject *parent)
@@ -108,12 +153,17 @@ Settings::Settings(QObject *parent)
     m_blurStrength = parseIntValue(read(kBlurStrengthKey, 12), 12,
                                    minBlurStrength, maxBlurStrength);
 
-    if (m_store.status() == QSettings::FormatError) {
-        qWarning().noquote() << "snip:" << configFilePath()
-                             << "is not valid INI; using defaults and leaving it untouched";
+    if (iniLooksBroken(configFilePath())) {
+        logWarning(QStringLiteral("snip: %1 is not a readable INI file; "
+                                  "using defaults and leaving it untouched")
+                       .arg(configFilePath()));
+    } else if (m_store.status() == QSettings::FormatError) {
+        logWarning(QStringLiteral("snip: %1 is not valid INI; "
+                                  "using defaults and leaving it untouched")
+                       .arg(configFilePath()));
     } else if (m_store.status() == QSettings::AccessError) {
-        qWarning().noquote() << "snip: cannot read" << configFilePath()
-                             << "- using defaults";
+        logWarning(QStringLiteral("snip: cannot read %1 - using defaults")
+                       .arg(configFilePath()));
     }
 }
 

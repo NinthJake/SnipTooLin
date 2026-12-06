@@ -13,6 +13,9 @@ Window {
     color: "#141518"
     title: "snip"
 
+    // The settings overlay; also opened at startup with --settings.
+    property bool settingsOpen: false
+
     Shortcut {
         sequences: [StandardKey.Copy]
         onActivated: app.copyToClipboard()
@@ -23,7 +26,12 @@ Window {
     }
     Shortcut {
         sequence: "Escape"
-        onActivated: root.close()
+        onActivated: {
+            if (root.settingsOpen)
+                root.settingsOpen = false
+            else
+                root.close()
+        }
     }
 
     ToolBar {
@@ -35,6 +43,7 @@ Window {
 
         onCopyRequested: app.copyToClipboard()
         onSaveRequested: saveDialog.open()
+        onSettingsRequested: root.settingsOpen = true
     }
 
     ToolStrip {
@@ -51,6 +60,14 @@ Window {
         anchors.left: strip.right
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+    }
+
+    SettingsDialog {
+        id: settingsDialog
+        z: 100
+        anchors.fill: parent
+        visible: root.settingsOpen
+        onCloseRequested: root.settingsOpen = false
     }
 
     FileDialog {
