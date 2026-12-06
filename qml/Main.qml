@@ -20,6 +20,10 @@ Window {
     // tool strip, the options bar and the settings dialog edit one source.
     property string activeTool: "pen"
 
+    // Blur brush size in image pixels; the blur mode and strength live in the
+    // settings store, the size is per session.
+    property real blurSize: 48
+
     readonly property color strokeColor: activeTool === "highlight" ? settings.highlightColor
                                                                    : settings.penColor
     readonly property real strokeWidth: activeTool === "highlight" ? settings.highlightWidth
@@ -35,6 +39,7 @@ Window {
 
     function isDrawingTool(tool) {
         return tool === "pen" || tool === "highlight" || tool === "shape"
+                || tool === "blur"
     }
 
     function setActiveColor(color) {
@@ -103,6 +108,7 @@ Window {
         tool: root.activeTool
         color: root.strokeColor
         strokeWidth: root.strokeWidth
+        blurSize: root.blurSize
         shapeKind: root.shapeKind
         shapeFilled: root.shapeFilled
         shapeStrokeColor: root.shapeStrokeColor
@@ -111,6 +117,7 @@ Window {
 
         onColorPicked: (color) => root.setActiveColor(color)
         onWidthPicked: (width) => root.setActiveWidth(width)
+        onBlurSizePicked: (size) => root.blurSize = size
         onCustomColorRequested: colorDialog.open()
         onShapeKindPicked: (kind) => root.shapeKind = kind
         onShapeFilledToggled: (filled) => {
@@ -154,6 +161,9 @@ Window {
         fillColor: root.shapeFillColor
         filled: root.shapeFilled
         shapeKind: root.shapeKind
+        blurMode: settings.blurMode
+        blurStrength: settings.blurStrength
+        blurSize: root.blurSize
 
         onOcrRegionSelected: (x, y, width, height) =>
             ocr.recognizeRegion(x, y, width, height)

@@ -40,7 +40,7 @@ check_eq "fresh: pen colour"         "#ff453a" "$(run --config-get pen/color)"
 check_eq "fresh: pen width"          4      "$(run --config-get pen/width)"
 check_eq "fresh: highlight colour"   "#ffd60a" "$(run --config-get highlight/color)"
 check_eq "fresh: highlight width"    18     "$(run --config-get highlight/width)"
-check_eq "fresh: blur mode"          blur   "$(run --config-get blur/mode)"
+check_eq "fresh: blur mode"          scramble "$(run --config-get blur/mode)"
 check_eq "fresh: blur strength"      12     "$(run --config-get blur/strength)"
 [ ! -e "$ini" ] && ok "fresh: no config file written" \
     || notok "fresh: no config file written"

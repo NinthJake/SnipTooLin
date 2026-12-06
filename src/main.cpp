@@ -588,11 +588,12 @@ int main(int argc, char *argv[])
     if (!options.scriptFile.isEmpty()) {
         QJsonArray ops;
         QString error;
-        document.annotations()->setDefaults(
-            QColor(settings.penColor()), settings.penWidth(),
-            QColor(settings.highlightColor()), settings.highlightWidth());
+        document.setDefaults(QColor(settings.penColor()), settings.penWidth(),
+                             QColor(settings.highlightColor()),
+                             settings.highlightWidth(), settings.blurMode(),
+                             settings.blurStrength());
         if (!loadScript(options.scriptFile, &ops, &error)
-            || !document.annotations()->applyScript(ops, &error)) {
+            || !document.applyScript(ops, &error)) {
             reportError(QStringLiteral("snip: ") + error);
             if (options.captured)
                 removeCaptureTemp(inputPath);

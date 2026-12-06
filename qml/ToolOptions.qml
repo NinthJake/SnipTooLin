@@ -14,6 +14,9 @@ Item {
     property color shapeStrokeColor: "#ff453a"
     property color shapeFillColor: "#30d158"
     property real shapeStrokeWidth: 3
+    // Blur brush. Mode and strength live in the settings store; the size is
+    // per session.
+    property real blurSize: 48
 
     signal colorPicked(color color)
     signal widthPicked(real width)
@@ -25,6 +28,7 @@ Item {
     signal shapeStrokeWidthPicked(real width)
     signal customShapeStrokeRequested()
     signal customShapeFillRequested()
+    signal blurSizePicked(real size)
 
     readonly property bool active: tool === "pen" || tool === "highlight"
     // The first two colours match Settings' pen/highlighter defaults, so the
@@ -251,6 +255,117 @@ Item {
             color: "#a9adb6"
             font.pixelSize: 12
             width: 36
+        }
+    }
+
+    // Blur bar: mode, strength (settings) and brush size.
+    Row {
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 10
+        visible: options.tool === "blur"
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Blur"
+            color: "#c9ccd3"
+            font.pixelSize: 12
+            width: 40
+        }
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            ModeButton {
+                text: "Blur"
+                selected: settings.blurMode === "blur"
+                onClicked: settings.blurMode = "blur"
+            }
+            ModeButton {
+                text: "Scramble"
+                selected: settings.blurMode === "scramble"
+                onClicked: settings.blurMode = "scramble"
+            }
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Strength"
+            color: "#a9adb6"
+            font.pixelSize: 12
+        }
+
+        WidthSlider {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 120
+            from: 1
+            to: 64
+            value: settings.blurStrength
+            onMoved: (value) => settings.blurStrength = value
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: Math.round(settings.blurStrength)
+            color: "#a9adb6"
+            font.pixelSize: 12
+            width: 32
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Size"
+            color: "#a9adb6"
+            font.pixelSize: 12
+        }
+
+        WidthSlider {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 150
+            from: 8
+            to: 200
+            value: options.blurSize
+            onMoved: (value) => options.blurSizePicked(value)
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: Math.round(options.blurSize) + " px"
+            color: "#a9adb6"
+            font.pixelSize: 12
+            width: 44
+        }
+    }
+
+    component ModeButton: Rectangle {
+        id: mode
+
+        property string text: ""
+        property bool selected: false
+
+        signal clicked()
+
+        width: modeLabel.implicitWidth + 18
+        height: 24
+        radius: 5
+        color: selected ? "#3b6fd4" : (modeHover.containsMouse ? "#343840" : "#2a2d34")
+
+        Text {
+            id: modeLabel
+            anchors.centerIn: parent
+            text: mode.text
+            color: "#e9eaee"
+            font.pixelSize: 12
+        }
+
+        MouseArea {
+            id: modeHover
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: mode.clicked()
         }
     }
 

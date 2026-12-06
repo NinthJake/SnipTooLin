@@ -43,9 +43,9 @@ Item {
             current: strip.currentTool === "shape"
         }
         ToolButton {
-            symbol: "\u25CC" // blur
+            symbol: "\u25CC" // blur / scramble
             tool: "blur"
-            placeholder: true
+            current: strip.currentTool === "blur"
         }
         ToolButton {
             symbol: "T" // text / OCR

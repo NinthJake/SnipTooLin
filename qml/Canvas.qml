@@ -6,11 +6,14 @@ import QtQuick
 Item {
     id: canvas
 
-    // "pen"/"highlight" draw, "shape" drags a shape, "text" picks an OCR
-    // region, "" is view-only.
+    // "pen"/"highlight" draw, "shape" drags a shape, "blur" redacts, "text"
+    // picks an OCR region, "" is view-only.
     property string tool: ""
     property color strokeColor: "#ffffff"
     property real strokeWidth: 4
+    property string blurMode: "scramble"
+    property int blurStrength: 12
+    property real blurSize: 48
     // Shape style: filled draws the interior in fillColor, outline does not.
     // shapeKind is one of rect|ellipse|arrow|line; the last one chosen stays.
     property color fillColor: "transparent"
@@ -27,7 +30,9 @@ Item {
     signal ocrRegionSelected(int x, int y, int width, int height)
 
     readonly property bool isShape: tool === "shape"
-    readonly property bool drawingTool: tool === "pen" || tool === "highlight" || isShape
+    readonly property bool blurTool: tool === "blur"
+    readonly property bool drawingTool: tool === "pen" || tool === "highlight"
+                             || isShape || blurTool
     readonly property size imageSize: document.imageSize
     readonly property bool hasImage: imageSize.width > 0 && imageSize.height > 0
 
@@ -151,6 +156,12 @@ Item {
             const point = canvas.imagePoint(mouse.x, mouse.y)
             if (!canvas.insideImage(point))
                 return
+            if (canvas.blurTool) {
+                document.annotations.beginBlurStroke(
+                    canvas.blurMode, canvas.blurSize, canvas.blurStrength,
+                    point.x, point.y)
+                return
+            }
             if (canvas.isShape) {
                 canvas.shapeAnchor = point
                 const bounds = canvas.shapeBounds(
