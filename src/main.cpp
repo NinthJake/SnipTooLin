@@ -1,7 +1,9 @@
 #include "ImageDocument.h"
 #include "OcrEngine.h"
+#include "Settings.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
 #include <QDebug>
@@ -13,7 +15,6 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
@@ -45,7 +46,12 @@ struct Options
     bool captured = false;
     bool ocr = false;
     bool ocrBoxes = false;
+    bool showSettings = false;
     bool help = false;
+    QString configGet;
+    QString configSetKey;
+    QString configSetValue;
+    bool configSet = false;
     // Parsing errors exit 1, except for anything on the --ocr command line.
     int errorExitCode = 1;
 };
@@ -54,17 +60,22 @@ void printUsage()
 {
     QTextStream out(stdout);
     out << "usage: snip [--captured] [<file.png>]\n"
-           "       snip --dump <out.png> <file.png>\n"
+           "       snip --dump <out.png> [--settings] <file.png>\n"
            "       snip --ocr <file.png> [--ocr-region X,Y,W,H] [--ocr-boxes]\n"
+           "       snip --config-get <group/key>\n"
+           "       snip --config-set <group/key> <value>\n"
            "\n"
            "  <file.png>    image to open (default: read an image from the clipboard)\n"
            "  --captured    mark the image as a fresh capture: copy it to the clipboard,\n"
            "                auto-save it and delete its $XDG_RUNTIME_DIR/snip temp file\n"
            "                on exit (snip-capture passes this)\n"
            "  --dump OUT    render the editor window offscreen to OUT and exit\n"
+           "  --settings    start with the settings dialog open (use with --dump)\n"
            "  --ocr         print the text tesseract finds in the image and exit\n"
            "  --ocr-region  OCR only this rectangle (X,Y,W,H in image pixels)\n"
            "  --ocr-boxes   print one word per line: x y w h conf text\n"
+           "  --config-get KEY      print one setting and exit\n"
+           "  --config-set KEY VAL  write one setting and exit\n"
            "  -h, --help    show this help\n";
     out.flush();
 }
@@ -102,6 +113,22 @@ bool parseOptions(const QStringList &args, Options *options)
                 return false;
             }
             options->ocrRegion = args.at(++i);
+        } else if (arg == QLatin1String("--config-get")) {
+            if (i + 1 >= args.size()) {
+                reportError(QStringLiteral("snip: --config-get needs a <group/key>"));
+                return false;
+            }
+            options->configGet = args.at(++i);
+        } else if (arg == QLatin1String("--config-set")) {
+            if (i + 2 >= args.size()) {
+                reportError(QStringLiteral("snip: --config-set needs a <group/key> and a value"));
+                return false;
+            }
+            options->configSet = true;
+            options->configSetKey = args.at(++i);
+            options->configSetValue = args.at(++i);
+        } else if (arg == QLatin1String("--settings")) {
+            options->showSettings = true;
         } else if (arg == QLatin1String("--help") || arg == QLatin1String("-h")) {
             options->help = true;
         } else if (arg.startsWith(QLatin1Char('-'))) {
@@ -130,6 +157,15 @@ bool parseOptions(const QStringList &args, Options *options)
     } else if (options->ocrBoxes || !options->ocrRegion.isEmpty()) {
         reportError(QStringLiteral("snip: --ocr-boxes and --ocr-region need --ocr"));
         return false;
+    }
+    if (options->configSet || !options->configGet.isEmpty()) {
+        if (options->dump || options->captured || options->ocr || options->ocrBoxes
+            || !options->ocrRegion.isEmpty() || options->showSettings
+            || !options->inputFile.isEmpty()) {
+            reportError(QStringLiteral(
+                "snip: --config-get/--config-set cannot be combined with other arguments"));
+            return false;
+        }
     }
     return true;
 }
@@ -229,32 +265,13 @@ bool copyImageToClipboard(const QImage &image, QString *error)
     return true;
 }
 
-// Auto-save is on unless ~/.config/snip/snip.ini says [save] autosave=false.
-bool autosaveEnabled()
+// Saves a fresh capture into the configured folder so it is never lost to a
+// crash. Returns the written path, or empty if autosave is off or it failed.
+QString autosaveCapture(const QImage &image, Settings &settings)
 {
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
-                         + QStringLiteral("/snip/snip.ini");
-    if (!QFileInfo::exists(path))
-        return true;
-    const QSettings settings(path, QSettings::IniFormat);
-    const QVariant value = settings.value(QStringLiteral("save/autosave"), true);
-    if (value.metaType().id() == QMetaType::QString) {
-        const QString text = value.toString().trimmed().toLower();
-        return text.isEmpty() || text == QLatin1String("true")
-               || text == QLatin1String("1") || text == QLatin1String("yes")
-               || text == QLatin1String("on");
-    }
-    return value.toBool();
-}
-
-// Saves every opened capture to ~/Pictures/Screenshots so a screenshot is
-// never lost to a crash. Returns the written path, or empty if disabled/failed.
-QString autosaveCapture(const QImage &image)
-{
-    if (image.isNull() || !autosaveEnabled())
+    if (image.isNull() || !settings.autosave())
         return {};
-    const QString dirPath = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)
-                            + QStringLiteral("/Screenshots");
+    const QString dirPath = settings.saveDirectory();
     QDir dir(dirPath);
     if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
         qWarning().noquote() << "snip: cannot create" << dirPath;
@@ -342,6 +359,33 @@ private:
     QString m_lastError;
 };
 
+// --config-get / --config-set: headless access to the same Settings store.
+int runConfigCommand(const Options &options)
+{
+    Settings settings;
+    if (!options.configGet.isEmpty()) {
+        if (!Settings::isKnownKey(options.configGet)) {
+            reportError(QStringLiteral("snip: unknown setting ") + options.configGet);
+            return 2;
+        }
+        QTextStream out(stdout);
+        out << settings.value(options.configGet) << '\n';
+        out.flush();
+        return 0;
+    }
+    if (!Settings::isKnownKey(options.configSetKey)) {
+        reportError(QStringLiteral("snip: unknown setting ") + options.configSetKey);
+        return 2;
+    }
+    if (!settings.setValue(options.configSetKey, options.configSetValue)) {
+        reportError(QStringLiteral("snip: invalid value for ")
+                    + options.configSetKey + QStringLiteral(": ")
+                    + options.configSetValue);
+        return 2;
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -361,6 +405,13 @@ int main(int argc, char *argv[])
         return 0;
     }
 
+    if (!options.configGet.isEmpty() || options.configSet) {
+        // No window and no Wayland connection: this branch must work headless.
+        QCoreApplication app(argc, argv);
+        QCoreApplication::setApplicationName(QStringLiteral("snip"));
+        return runConfigCommand(options);
+    }
+
     if (options.dump || options.ocr) {
         // Both modes have to work with no display and no GPU.
         qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -371,6 +422,8 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("snip"));
     QGuiApplication::setDesktopFileName(QStringLiteral("snip"));
+
+    Settings settings;
 
     if (options.ocr) {
         const QString path = QFileInfo(options.inputFile).absoluteFilePath();
@@ -460,6 +513,7 @@ int main(int argc, char *argv[])
     AppController controller(&document);
     engine.rootContext()->setContextProperty(QStringLiteral("document"), &document);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("settings"), &settings);
 
     engine.loadFromModule("Snip", "Main");
     if (engine.rootObjects().isEmpty()) {
@@ -476,6 +530,8 @@ int main(int argc, char *argv[])
         return 1;
     }
     window->setTitle(QString::fromLatin1(kWindowTitle));
+    if (options.showSettings)
+        window->setProperty("settingsOpen", true);
 
     if (options.dump) {
         window->resize(1280, 800);
@@ -526,7 +582,7 @@ int main(int argc, char *argv[])
             qWarning("snip: %s", qUtf8Printable(clipboardError));
 
         // Every capture is kept on disk as well (unless autosave is off).
-        const QString autosaved = autosaveCapture(image);
+        const QString autosaved = autosaveCapture(image, settings);
         if (!autosaved.isEmpty())
             qInfo().noquote() << "snip: autosaved" << autosaved;
     }

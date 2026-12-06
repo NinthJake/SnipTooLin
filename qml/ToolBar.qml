@@ -7,6 +7,7 @@ Item {
 
     signal copyRequested()
     signal saveRequested()
+    signal settingsRequested()
 
     Rectangle {
         anchors.fill: parent
@@ -43,6 +44,17 @@ Item {
             text: "Redo"
             enabled: document.canRedo
             onClicked: document.redo()
+        }
+    }
+
+    Row {
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+
+        BarButton {
+            text: "\u2699"
+            onClicked: bar.settingsRequested()
         }
     }
 

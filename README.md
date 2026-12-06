@@ -145,3 +145,50 @@ restart Hyprland afterwards. The script never edits `hyprland.lua`.
 
 `tests/capture/test.sh` exercises the script and the installer with fake
 grim/slurp/snip, no compositor needed.
+
+## Settings
+
+Preferences are stored in `~/.config/snip/snip.ini` (QSettings INI). The gear
+button in the header opens the settings dialog; Esc closes it. Changes are
+written as you make them and apply to the next capture, no restart needed.
+
+| key | default | meaning |
+|-----|---------|---------|
+| `save/autosave` | `true` | copy every capture into the save folder |
+| `save/directory` | `~/Pictures/Screenshots` | where captures are auto-saved |
+| `pen/color` | `#ff453a` | pen colour |
+| `pen/width` | `4` | pen width, 1-64 |
+| `highlight/color` | `#ffd60a` | highlighter colour |
+| `highlight/width` | `18` | highlighter width, 1-64 |
+| `blur/mode` | `blur` | `blur` or `scramble` |
+| `blur/strength` | `12` | blur strength, 1-64 |
+
+No file is written until a setting changes. Missing keys use the defaults; a
+file that is not INI at all is reported as a warning and left as it is, with
+the defaults in use.
+
+### Changing settings from the CLI
+
+```sh
+./build/snip --config-get save/autosave          # true
+./build/snip --config-set save/autosave false
+./build/snip --config-set save/directory ~/Pictures/Snips
+./build/snip --config-set pen/width 9
+./build/snip --config-set blur/mode scramble
+```
+
+`--config-get` prints the canonical value (`true`/`false`, decimal for
+numbers). Unknown keys and invalid values exit 2 and change nothing.
+
+### Checking the dialog without a screen
+
+```sh
+./build/snip --dump /tmp/snip-settings.png --settings testdata/sample.png
+./build/snip --ocr /tmp/snip-settings.png
+```
+
+The OCR output contains "Settings", "Autosave", "Save folder", "Pen colour",
+"Pen width", "Highlight colour", "Highlight width", "Blur mode" and
+"Blur strength". `tests/settings/test.sh` runs the config checks, the autosave
+on/off runs against the offscreen platform, and the same dump, reading the
+labels back with `snip --ocr` when it is available (or tesseract).
