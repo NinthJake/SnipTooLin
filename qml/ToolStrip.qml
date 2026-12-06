@@ -1,9 +1,13 @@
 import QtQuick
 
-// Left vertical tool strip. T1 only ships the shell: the tools are placeholders
-// until the editing tasks land.
+// Left vertical tool strip: the two working tools pick, the rest are
+// placeholders for the later tasks.
 Item {
     id: strip
+
+    property string currentTool: "pen"
+
+    signal toolPicked(string tool)
 
     Rectangle {
         anchors.fill: parent
@@ -25,19 +29,28 @@ Item {
 
         ToolButton {
             symbol: "\u270E" // pen
-            current: true
+            tool: "pen"
+            current: strip.currentTool === "pen"
         }
         ToolButton {
             symbol: "\u25A4" // highlight
+            tool: "highlight"
+            current: strip.currentTool === "highlight"
         }
         ToolButton {
             symbol: "\u25C7" // shape
+            tool: "shape"
+            placeholder: true
         }
         ToolButton {
             symbol: "\u25CC" // blur
+            tool: "blur"
+            placeholder: true
         }
         ToolButton {
             symbol: "T" // text / OCR
+            tool: "text"
+            placeholder: true
         }
     }
 
@@ -45,12 +58,15 @@ Item {
         id: button
 
         property string symbol: ""
+        property string tool: ""
         property bool current: false
+        property bool placeholder: false
 
         width: 40
         height: 40
         radius: 8
         color: current ? "#363b45" : (hoverArea.containsMouse ? "#2a2d34" : "transparent")
+        opacity: placeholder ? 0.4 : 1
 
         Text {
             anchors.centerIn: parent
@@ -63,7 +79,9 @@ Item {
             id: hoverArea
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            enabled: !button.placeholder
+            cursorShape: button.placeholder ? Qt.ArrowCursor : Qt.PointingHandCursor
+            onClicked: strip.toolPicked(button.tool)
         }
     }
 }

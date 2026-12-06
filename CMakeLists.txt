@@ -10,6 +10,9 @@ qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(snip
     src/main.cpp
+    src/Annotation.h
+    src/AnnotationModel.cpp
+    src/AnnotationModel.h
     src/ImageDocument.cpp
     src/ImageDocument.h
     src/OcrEngine.cpp
@@ -24,6 +27,7 @@ set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/Canvas.qml PROPERTIES QT_RESOURCE_ALIAS Canvas.qml)
 set_source_files_properties(qml/SettingsDialog.qml PROPERTIES QT_RESOURCE_ALIAS SettingsDialog.qml)
 set_source_files_properties(qml/ToolBar.qml PROPERTIES QT_RESOURCE_ALIAS ToolBar.qml)
+set_source_files_properties(qml/ToolOptions.qml PROPERTIES QT_RESOURCE_ALIAS ToolOptions.qml)
 set_source_files_properties(qml/ToolStrip.qml PROPERTIES QT_RESOURCE_ALIAS ToolStrip.qml)
 
 qt_add_qml_module(snip
@@ -34,6 +38,7 @@ qt_add_qml_module(snip
         qml/Canvas.qml
         qml/SettingsDialog.qml
         qml/ToolBar.qml
+        qml/ToolOptions.qml
         qml/ToolStrip.qml
 )
 

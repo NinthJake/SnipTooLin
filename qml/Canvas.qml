@@ -1,11 +1,15 @@
 import QtQuick
 
-// Shows the document fit to the available area: centred, aspect ratio kept,
-// smooth scaling only. Everything else maps pointer positions through
-// imagePoint()/itemPoint(), so later tools work in image pixels.
+// The image plus the drawing surface. Pointer input is translated into image
+// pixels here, so strokes are stored resolution-independent.
 Item {
     id: canvas
 
+    property string tool: ""
+    property color strokeColor: "#ffffff"
+    property real strokeWidth: 4
+
+    readonly property bool drawingTool: tool === "pen" || tool === "highlight"
     readonly property size imageSize: document.imageSize
     readonly property bool hasImage: imageSize.width > 0 && imageSize.height > 0
 
@@ -38,6 +42,11 @@ Item {
         return Qt.point(r.x + imageX * pixelScale, r.y + imageY * pixelScale)
     }
 
+    function insideImage(point) {
+        return hasImage && point.x >= 0 && point.y >= 0
+                && point.x <= imageSize.width && point.y <= imageSize.height
+    }
+
     Rectangle {
         anchors.fill: parent
         color: "#141518"
@@ -53,5 +62,39 @@ Item {
         fillMode: Image.Stretch
         smooth: true
         asynchronous: false
+    }
+
+    MouseArea {
+        id: surface
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton
+        cursorShape: canvas.drawingTool ? Qt.CrossCursor : Qt.ArrowCursor
+
+        onPressed: (mouse) => {
+            if (!canvas.drawingTool || !canvas.hasImage)
+                return
+            const point = canvas.imagePoint(mouse.x, mouse.y)
+            if (!canvas.insideImage(point))
+                return
+            document.annotations.beginStroke(canvas.tool, canvas.strokeColor,
+                                             canvas.strokeWidth, point.x, point.y)
+        }
+
+        onPositionChanged: (mouse) => {
+            if (!document.annotations.drawing)
+                return
+            // A drag keeps the implicit grab outside the item; stray events
+            // from other pointer devices arrive with positions outside the
+            // canvas and must not bend the stroke.
+            if (mouse.x < 0 || mouse.y < 0
+                    || mouse.x > canvas.width || mouse.y > canvas.height)
+                return
+            const point = canvas.imagePoint(mouse.x, mouse.y)
+            document.annotations.appendStrokePoint(point.x, point.y)
+        }
+
+        onReleased: document.annotations.endStroke()
+        onCanceled: document.annotations.cancelStroke()
     }
 }

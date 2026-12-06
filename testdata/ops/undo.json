@@ -1,0 +1,5 @@
+[
+  {"tool": "pen", "color": "#ff0000", "width": 10, "points": [[40, 30], [40, 220]]},
+  {"tool": "pen", "color": "#0000ff", "width": 10, "points": [[90, 30], [90, 220]]},
+  {"tool": "undo"}
+]

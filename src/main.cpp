@@ -8,6 +8,11 @@
 #include <QFile>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -42,6 +47,7 @@ struct Options
     QString inputFile;
     QString dumpFile;
     QString ocrRegion;
+    QString scriptFile;
     bool dump = false;
     bool captured = false;
     bool ocr = false;
@@ -69,6 +75,7 @@ void printUsage()
            "  --captured    mark the image as a fresh capture: copy it to the clipboard,\n"
            "                auto-save it and delete its $XDG_RUNTIME_DIR/snip temp file\n"
            "                on exit (snip-capture passes this)\n"
+           "  --script FILE apply annotation operations from FILE before showing the image\n"
            "  --dump OUT    render the editor window offscreen to OUT and exit\n"
            "  --settings    start with the settings dialog open (use with --dump)\n"
            "  --ocr         print the text tesseract finds in the image and exit\n"
@@ -101,6 +108,12 @@ bool parseOptions(const QStringList &args, Options *options)
             }
             options->dump = true;
             options->dumpFile = args.at(++i);
+        } else if (arg == QLatin1String("--script")) {
+            if (i + 1 >= args.size()) {
+                reportError(QStringLiteral("snip: --script needs a file"));
+                return false;
+            }
+            options->scriptFile = args.at(++i);
         } else if (arg == QLatin1String("--captured")) {
             options->captured = true;
         } else if (arg == QLatin1String("--ocr")) {
@@ -311,6 +324,29 @@ void removeCaptureTemp(const QString &path)
         QFile::remove(path);
 }
 
+// Reads the --script op list: a JSON array of annotation operations.
+bool loadScript(const QString &path, QJsonArray *ops, QString *error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("cannot read %1: %2").arg(path, file.errorString());
+        return false;
+    }
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError) {
+        *error = QStringLiteral("%1 is not valid JSON: %2")
+                     .arg(path, parseError.errorString());
+        return false;
+    }
+    if (!document.isArray()) {
+        *error = QStringLiteral("%1 must be a JSON array of operations").arg(path);
+        return false;
+    }
+    *ops = document.array();
+    return true;
+}
+
 // QML-facing actions that need process or file I/O, which QML cannot do.
 class AppController : public QObject
 {
@@ -326,7 +362,7 @@ public:
     Q_INVOKABLE bool copyToClipboard()
     {
         QString error;
-        if (!copyImageToClipboard(m_document->image(), &error)) {
+        if (!copyImageToClipboard(m_document->renderedImage(), &error)) {
             qWarning("snip: %s", qUtf8Printable(error));
             m_lastError = error;
             return false;
@@ -343,7 +379,7 @@ public:
             m_lastError = QStringLiteral("no file selected");
             return false;
         }
-        if (!m_document->image().save(path, "PNG")) {
+        if (!m_document->renderedImage().save(path, "PNG")) {
             m_lastError = QStringLiteral("cannot write %1").arg(path);
             qWarning("snip: %s", qUtf8Printable(m_lastError));
             return false;
@@ -506,6 +542,21 @@ int main(int argc, char *argv[])
 
     ImageDocument document;
     document.setImage(image);
+
+    if (!options.scriptFile.isEmpty()) {
+        QJsonArray ops;
+        QString error;
+        document.annotations()->setDefaults(
+            QColor(settings.penColor()), settings.penWidth(),
+            QColor(settings.highlightColor()), settings.highlightWidth());
+        if (!loadScript(options.scriptFile, &ops, &error)
+            || !document.annotations()->applyScript(ops, &error)) {
+            reportError(QStringLiteral("snip: ") + error);
+            if (options.captured)
+                removeCaptureTemp(inputPath);
+            return 1;
+        }
+    }
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("doc"),
