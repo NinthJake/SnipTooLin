@@ -4,6 +4,60 @@
 #include <QJsonValue>
 #include <QtMath>
 
+#include <cstring>
+
+namespace {
+
+QByteArray copyRegion(const QImage &image, const QRect &rect)
+{
+    if (rect.isEmpty())
+        return {};
+    const int lineBytes = rect.width() * 4;
+    QByteArray bytes;
+    bytes.resize(qsizetype(lineBytes) * rect.height());
+    const uchar *base = image.constBits() + qsizetype(rect.y()) * image.bytesPerLine()
+                        + qsizetype(rect.x()) * 4;
+    for (int y = 0; y < rect.height(); ++y) {
+        std::memcpy(bytes.data() + qsizetype(y) * lineBytes,
+                    base + qsizetype(y) * image.bytesPerLine(), size_t(lineBytes));
+    }
+    return bytes;
+}
+
+void writeRegion(QImage &image, const QRect &rect, const QByteArray &bytes)
+{
+    if (rect.isEmpty() || bytes.isEmpty())
+        return;
+    const int lineBytes = rect.width() * 4;
+    uchar *base = image.bits() + qsizetype(rect.y()) * image.bytesPerLine()
+                  + qsizetype(rect.x()) * 4;
+    for (int y = 0; y < rect.height(); ++y) {
+        std::memcpy(base + qsizetype(y) * image.bytesPerLine(),
+                    bytes.constData() + qsizetype(y) * lineBytes, size_t(lineBytes));
+    }
+}
+
+// The rectangle annotations paint into: their points widened for caps, joins
+// and arrow heads.
+QRect paintedBounds(const QVector<Annotation> &annotations, const QSize &size)
+{
+    QRect painted;
+    for (const Annotation &annotation : annotations) {
+        if (annotation.points.isEmpty())
+            continue;
+        QRectF box(annotation.points.first(), QSizeF(1, 1));
+        for (const QPointF &point : annotation.points)
+            box |= QRectF(point, QSizeF(1, 1));
+        const qreal pad = qMax<qreal>(8.0, annotation.width * 2.0) + 6.0;
+        box = box.adjusted(-pad, -pad, pad, pad);
+        painted = painted.isNull() ? box.toAlignedRect()
+                                   : painted.united(box.toAlignedRect());
+    }
+    return painted.intersected(QRect(QPoint(0, 0), size));
+}
+
+} // namespace
+
 ImageDocument::ImageDocument(QObject *parent)
     : QObject(parent)
     , m_annotations(new AnnotationModel(this))
@@ -18,7 +72,10 @@ ImageDocument::ImageDocument(QObject *parent)
 
 void ImageDocument::setImage(const QImage &image)
 {
-    m_image = image;
+    // One canonical format from the start: the compositor paints premultiplied
+    // pixels, and an empty annotation list shares this image with the QML
+    // provider instead of keeping a converted copy.
+    m_image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     m_finishedValid = false;
     m_undo.clear();
     m_redo.clear();
@@ -55,27 +112,43 @@ QImage ImageDocument::renderedImage()
     return live;
 }
 
-void ImageDocument::pushUndo()
-{
-    m_undo.append(Snapshot{m_image, m_annotations->annotations()});
-    if (m_undo.size() > kMaxHistory)
-        m_undo.removeFirst();
-    m_redo.clear();
-}
-
-void ImageDocument::restore(const Snapshot &snapshot)
-{
-    m_image = snapshot.base;
-    m_annotations->setAnnotations(snapshot.annotations);
-    invalidate();
-}
-
 void ImageDocument::invalidate()
 {
     m_finishedValid = false;
     ++m_revision;
     emit undoRedoChanged();
     emit imageChanged();
+}
+
+void ImageDocument::setHistoryBudget(qint64 bytes)
+{
+    m_maxHistoryBytes = qMax<qint64>(64LL * 1024 * 1024, bytes);
+    trimHistory();
+    emit undoRedoChanged();
+}
+
+qint64 ImageDocument::retainedHistoryBytes() const
+{
+    qint64 total = 0;
+    const auto add = [&](const QVector<Step> &stack) {
+        for (const Step &step : stack)
+            total += step.beforePixels.size() + step.afterPixels.size();
+    };
+    add(m_undo);
+    add(m_redo);
+    return total;
+}
+
+void ImageDocument::trimHistory()
+{
+    while (m_undo.size() > kMaxHistorySteps)
+        m_undo.removeFirst();
+    while (m_undo.size() > 1 && retainedHistoryBytes() > m_maxHistoryBytes)
+        m_undo.removeFirst();
+    while (m_redo.size() > kMaxHistorySteps)
+        m_redo.removeFirst();
+    while (!m_redo.isEmpty() && retainedHistoryBytes() > m_maxHistoryBytes)
+        m_redo.removeFirst();
 }
 
 void ImageDocument::undo()
@@ -88,9 +161,16 @@ void ImageDocument::undo()
     }
     if (m_undo.isEmpty())
         return;
-    m_redo.append(Snapshot{m_image, m_annotations->annotations()});
-    const Snapshot state = m_undo.takeLast();
-    restore(state);
+
+    const Step step = m_undo.takeLast();
+    if (!step.rect.isEmpty() && !step.beforePixels.isEmpty()) {
+        m_image = m_image.copy(); // never write into pixels history may share
+        writeRegion(m_image, step.rect, step.beforePixels);
+    }
+    m_annotations->setAnnotations(step.before);
+    m_redo.append(step);
+    trimHistory();
+    invalidate();
 }
 
 void ImageDocument::redo()
@@ -101,18 +181,32 @@ void ImageDocument::redo()
     }
     if (m_redo.isEmpty())
         return;
-    m_undo.append(Snapshot{m_image, m_annotations->annotations()});
-    const Snapshot state = m_redo.takeLast();
-    restore(state);
+
+    const Step step = m_redo.takeLast();
+    if (!step.rect.isEmpty() && !step.afterPixels.isEmpty()) {
+        m_image = m_image.copy();
+        writeRegion(m_image, step.rect, step.afterPixels);
+    }
+    m_annotations->setAnnotations(step.after);
+    m_undo.append(step);
+    trimHistory();
+    invalidate();
 }
 
 void ImageDocument::commitAnnotation(const Annotation &annotation)
 {
     if (annotation.points.isEmpty())
         return;
-    pushUndo();
 
-    if (annotation.tool == Annotation::Tool::Blur) {
+    const QVector<Annotation> before = m_annotations->annotations();
+    Step step;
+    step.before = before;
+
+    if (annotation.tool != Annotation::Tool::Blur) {
+        m_annotations->appendAnnotation(annotation);
+        step.after = m_annotations->annotations();
+        m_finishedValid = false;
+    } else {
         // Deliberate: a redaction bakes everything already drawn into a new
         // base image before blurring it. If the pen strokes, highlights or
         // shapes underneath stayed as annotations above the blurred pixels,
@@ -122,16 +216,32 @@ void ImageDocument::commitAnnotation(const Annotation &annotation)
         QImage composite = m_finishedValid
                                ? m_finished
                                : m_annotations->renderFinished(m_image);
-        AnnotationModel::applyRedaction(composite, annotation);
-        m_image = composite;
-        m_finished = composite;
+        QImage newBase = composite;
+        AnnotationModel::applyRedaction(newBase, annotation);
+
+        // Undo has to bring back the old base *and* the annotations that were
+        // baked in, so the stored patch covers both the brush and everything
+        // those annotations painted.
+        QRect rect = AnnotationModel::redactionBounds(annotation, newBase.size());
+        rect = rect.united(paintedBounds(before, newBase.size()));
+        rect = rect.intersected(newBase.rect());
+
+        step.after = {};
+        step.rect = rect;
+        if (!rect.isEmpty()) {
+            step.beforePixels = copyRegion(m_image, rect);
+            step.afterPixels = copyRegion(newBase, rect);
+        }
+
+        m_image = newBase;
+        m_finished = newBase;
         m_finishedValid = true;
         m_annotations->setAnnotations({});
-    } else {
-        m_annotations->appendAnnotation(annotation);
-        m_finishedValid = false;
     }
 
+    m_undo.append(step);
+    m_redo.clear();
+    trimHistory();
     ++m_revision;
     emit undoRedoChanged();
     emit imageChanged();

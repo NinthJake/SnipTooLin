@@ -47,6 +47,8 @@ public:
     // Blurs/scrambles the stroke area of the composite in place. Used for the
     // live preview and, on commit, to bake the redaction into a new base.
     static void applyRedaction(QImage &canvas, const Annotation &annotation);
+    // Pixels the redaction can touch (the brush outline, clipped to the image).
+    static QRect redactionBounds(const Annotation &annotation, const QSize &size);
 
 signals:
     void strokeChanged();

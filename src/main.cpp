@@ -719,6 +719,7 @@ int main(int argc, char *argv[])
 
     ImageDocument document;
     document.setImage(image);
+    document.setHistoryBudget(settings.historyMaxBytes());
 
     if (!options.scriptFile.isEmpty()) {
         QJsonArray ops;

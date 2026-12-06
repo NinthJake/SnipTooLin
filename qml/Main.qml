@@ -56,21 +56,61 @@ Window {
             settings.penWidth = width
     }
 
+    // Keyboard map. Tool letters and editing shortcuts stay out of the way
+    // while the settings overlay is open, so its controls keep their own keys.
     Shortcut {
         sequences: [StandardKey.Copy]
+        enabled: !root.settingsOpen
         onActivated: app.copyToClipboard()
     }
     Shortcut {
         sequence: "Ctrl+S"
+        enabled: !root.settingsOpen
         onActivated: saveDialog.open()
     }
     Shortcut {
         sequence: "Ctrl+Z"
+        enabled: !root.settingsOpen
         onActivated: document.undo()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Z"
+        enabled: !root.settingsOpen
         onActivated: document.redo()
+    }
+    Shortcut {
+        sequence: "Ctrl+Y"
+        enabled: !root.settingsOpen
+        onActivated: document.redo()
+    }
+    Shortcut {
+        sequence: "Ctrl+Q"
+        onActivated: root.close()
+    }
+    Shortcut {
+        sequence: "P"
+        enabled: !root.settingsOpen
+        onActivated: root.activeTool = "pen"
+    }
+    Shortcut {
+        sequence: "H"
+        enabled: !root.settingsOpen
+        onActivated: root.activeTool = "highlight"
+    }
+    Shortcut {
+        sequence: "S"
+        enabled: !root.settingsOpen
+        onActivated: root.activeTool = "shape"
+    }
+    Shortcut {
+        sequence: "B"
+        enabled: !root.settingsOpen
+        onActivated: root.activeTool = "blur"
+    }
+    Shortcut {
+        sequence: "T"
+        enabled: !root.settingsOpen
+        onActivated: root.activeTool = "text"
     }
     Shortcut {
         sequence: "Escape"
@@ -204,6 +244,7 @@ Window {
 
     FileDialog {
         id: saveDialog
+        objectName: "saveDialog"
         title: "Save image as PNG"
         fileMode: FileDialog.SaveFile
         nameFilters: ["PNG images (*.png)"]

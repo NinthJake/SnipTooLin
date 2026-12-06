@@ -25,6 +25,8 @@ class Settings : public QObject
     Q_PROPERTY(QString blurMode READ blurMode WRITE setBlurMode NOTIFY blurModeChanged)
     Q_PROPERTY(int blurStrength READ blurStrength WRITE setBlurStrength
                    NOTIFY blurStrengthChanged)
+    Q_PROPERTY(qint64 historyMaxBytes READ historyMaxBytes WRITE setHistoryMaxBytes
+                   NOTIFY historyMaxBytesChanged)
 
 public:
     explicit Settings(QObject *parent = nullptr);
@@ -44,6 +46,9 @@ public:
     static constexpr int maxBrushWidth = 64;
     static constexpr int minBlurStrength = 1;
     static constexpr int maxBlurStrength = 64;
+    // Undo history budget: drop oldest snapshots past this many bytes.
+    static constexpr qint64 minHistoryMaxBytes = 64LL * 1024 * 1024;
+    static constexpr qint64 defaultHistoryMaxBytes = 512LL * 1024 * 1024;
 
     static QString defaultSaveDirectory();
 
@@ -55,6 +60,7 @@ public:
     int highlightWidth() const { return m_highlightWidth; }
     QString blurMode() const { return m_blurMode; }
     int blurStrength() const { return m_blurStrength; }
+    qint64 historyMaxBytes() const { return m_historyMaxBytes; }
 
     void setAutosave(bool autosave);
     void setSaveDirectory(const QString &directory);
@@ -64,6 +70,7 @@ public:
     void setHighlightWidth(int width);
     void setBlurMode(const QString &mode);
     void setBlurStrength(int strength);
+    void setHistoryMaxBytes(qint64 bytes);
 
 signals:
     void autosaveChanged();
@@ -74,6 +81,7 @@ signals:
     void highlightWidthChanged();
     void blurModeChanged();
     void blurStrengthChanged();
+    void historyMaxBytesChanged();
 
 private:
     void store(const QString &key, const QVariant &value);
@@ -87,4 +95,5 @@ private:
     int m_highlightWidth = 18;
     QString m_blurMode;
     int m_blurStrength = 12;
+    qint64 m_historyMaxBytes = defaultHistoryMaxBytes;
 };

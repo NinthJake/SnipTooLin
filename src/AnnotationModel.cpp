@@ -373,6 +373,10 @@ void AnnotationModel::cancelStroke()
 
 QImage AnnotationModel::renderFinished(const QImage &base) const
 {
+    if (m_annotations.isEmpty()
+        && base.format() == QImage::Format_ARGB32_Premultiplied) {
+        return base; // share the pixels; nothing to paint
+    }
     QImage canvas = base.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     QPainter painter(&canvas);
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -388,8 +392,30 @@ void AnnotationModel::drawStroke(QImage &canvas, const Annotation &annotation)
     drawAnnotation(painter, annotation);
 }
 
+QRect AnnotationModel::redactionBounds(const Annotation &annotation,
+                                       const QSize &size)
+{
+    if (annotation.points.isEmpty() || size.isEmpty())
+        return {};
+    QPainterPath area;
+    const qreal width = qMax<qreal>(2.0, annotation.width);
+    if (annotation.points.size() == 1) {
+        area.addEllipse(annotation.points.first(), width / 2.0, width / 2.0);
+    } else {
+        QPainterPathStroker stroker;
+        stroker.setWidth(width);
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        area = stroker.createStroke(strokePath(annotation.points));
+    }
+    return area.boundingRect().toAlignedRect().adjusted(-2, -2, 2, 2)
+        .intersected(QRect(QPoint(0, 0), size));
+}
+
 void AnnotationModel::applyRedaction(QImage &canvas, const Annotation &annotation)
 {
+    if (annotation.points.isEmpty())
+        return;
 
     // The brush is the stroke thickened to its width, so fast pointer samples
     // leave no gaps and the edge is exactly the brush outline.
@@ -405,8 +431,7 @@ void AnnotationModel::applyRedaction(QImage &canvas, const Annotation &annotatio
         area = stroker.createStroke(strokePath(annotation.points));
     }
 
-    QRect bounds = area.boundingRect().toAlignedRect().adjusted(-2, -2, 2, 2);
-    bounds = bounds.intersected(canvas.rect());
+    const QRect bounds = redactionBounds(annotation, canvas.size());
     if (bounds.isEmpty())
         return;
 

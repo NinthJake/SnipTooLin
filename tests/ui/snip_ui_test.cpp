@@ -25,6 +25,23 @@
 
 namespace {
 
+// Stand-in for the real AppController: records copy requests instead of
+// touching the user's clipboard. The QML only calls these two methods.
+class FakeApp : public QObject
+{
+    Q_OBJECT
+
+public:
+    int copies = 0;
+
+    Q_INVOKABLE bool copyToClipboard()
+    {
+        ++copies;
+        return true;
+    }
+    Q_INVOKABLE bool saveImage(const QUrl &) { return true; }
+};
+
 int failures = 0;
 
 void check(bool ok, const QString &what)
@@ -131,6 +148,7 @@ int main(int argc, char **argv)
     }
     Settings settings;
     OcrController ocr(&document);
+    FakeApp fakeApp;
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("doc"), new ImageDocumentProvider(&document));
@@ -138,6 +156,7 @@ int main(int argc, char **argv)
     engine.rootContext()->setContextProperty(QStringLiteral("document"), &document);
     engine.rootContext()->setContextProperty(QStringLiteral("ocr"), &ocr);
     engine.rootContext()->setContextProperty(QStringLiteral("settings"), &settings);
+    engine.rootContext()->setContextProperty(QStringLiteral("app"), &fakeApp);
     engine.loadFromModule("Snip", "Main");
     if (engine.rootObjects().isEmpty()) {
         std::fprintf(stderr, "cannot load Main.qml\n");
@@ -364,8 +383,145 @@ int main(int argc, char **argv)
     check(WindowGeometry::windowTitle(QString(), QSize(10, 20))
               .contains(QStringLiteral("clipboard")),
           QStringLiteral("a clipboard image is named clipboard in the title"));
+    // --- keyboard map ------------------------------------------------------
+    const auto pressKey = [&](Qt::Key key,
+                              Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        window->requestActivate();
+        QTest::qWait(5);
+        QTest::keyClick(window, key, modifiers);
+        QTest::qWait(30);
+    };
+    const auto toolIs = [&](const char *tool) {
+        return canvas->property("tool").toString() == QLatin1String(tool);
+    };
+
+    pressKey(Qt::Key_H);
+    check(toolIs("highlight"), QStringLiteral("H selects the highlighter"));
+    pressKey(Qt::Key_S);
+    check(toolIs("shape"), QStringLiteral("S selects the shape tool"));
+    pressKey(Qt::Key_B);
+    check(toolIs("blur"), QStringLiteral("B selects the blur tool"));
+    pressKey(Qt::Key_T);
+    check(toolIs("text"), QStringLiteral("T selects the text tool"));
+    pressKey(Qt::Key_P);
+    check(toolIs("pen"), QStringLiteral("P selects the pen"));
+
+    // Tool letters must not fire while the settings overlay is open (its
+    // controls keep the keyboard).
+    window->setProperty("settingsOpen", true);
+    QTest::qWait(30);
+    canvas->setFocus(true); // focus is not on the canvas, but the shortcut
+    pressKey(Qt::Key_T);    // must stay quiet regardless
+    check(toolIs("pen"), QStringLiteral("T is ignored while settings is open"));
+    pressKey(Qt::Key_Escape);
+    QTest::qWait(30);
+    check(!window->property("settingsOpen").toBool(),
+          QStringLiteral("Esc closes the settings overlay first"));
+    check(window->isVisible(), QStringLiteral("the window stays open after Esc"));
+
+    // --- multi-step undo and redo -------------------------------------------
+    QImage historyBase(714, 714, QImage::Format_RGB32);
+    historyBase.fill(QColor(QStringLiteral("#303030")));
+    document.setImage(historyBase);
+    QTest::qWait(50);
+    const QImage historyStart = document.renderedImage();
+    const QRectF historyRect = canvas->property("imageRect").toRectF();
+    const qreal historyScale = canvas->property("pixelScale").toDouble();
+    const auto historyPos = [&](qreal x, qreal y) {
+        return windowPoint(canvas, historyRect.x() + x * historyScale,
+                           historyRect.y() + y * historyScale);
+    };
+    const auto drawStroke = [&](qreal y) {
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier,
+                          historyPos(40, y));
+        QTest::mouseMove(window, historyPos(120, y));
+        QTest::mouseMove(window, historyPos(200, y));
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
+                            historyPos(200, y));
+        QTest::qWait(30);
+    };
+
+    drawStroke(100);
+    drawStroke(200);
+    drawStroke(300);
+    const QImage afterThree = document.renderedImage();
+    check(document.canUndo(), QStringLiteral("three strokes are undoable"));
+
+    pressKey(Qt::Key_Z, Qt::ControlModifier);
+    pressKey(Qt::Key_Z, Qt::ControlModifier);
+    pressKey(Qt::Key_Z, Qt::ControlModifier);
+    check(!document.canUndo() && document.renderedImage() == historyStart,
+          QStringLiteral("three Ctrl+Z steps return to the base image"));
+
+    pressKey(Qt::Key_Y, Qt::ControlModifier);
+    pressKey(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    pressKey(Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    check(document.renderedImage() == afterThree && !document.canRedo(),
+          QStringLiteral("Ctrl+Y and two Ctrl+Shift+Z redo all three strokes"));
+
+    pressKey(Qt::Key_Z, Qt::ControlModifier);
+    drawStroke(420);
+    check(!document.canRedo(), QStringLiteral("a new stroke clears redo"));
+
+    // A stroke cancelled mid-drag leaves the histories alone.
+    const QImage beforeCancel = document.renderedImage();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier,
+                      historyPos(40, 500));
+    QTest::mouseMove(window, historyPos(120, 500));
+    pressKey(Qt::Key_Escape);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
+                        historyPos(120, 500));
+    QTest::qWait(30);
+    check(!document.annotations()->isDrawing()
+              && document.renderedImage() == beforeCancel,
+          QStringLiteral("Esc cancels the stroke without adding history"));
+
+    // --- Ctrl+C, Ctrl+S -----------------------------------------------------
+    pressKey(Qt::Key_C, Qt::ControlModifier);
+    check(fakeApp.copies == 1,
+          QStringLiteral("Ctrl+C asks the app to copy"));
+
+    pressKey(Qt::Key_S, Qt::ControlModifier);
+    QTest::qWait(100);
+    QObject *saveDialog = window->findChild<QObject *>(QStringLiteral("saveDialog"));
+    check(saveDialog && saveDialog->property("visible").toBool(),
+          QStringLiteral("Ctrl+S opens the save dialog"));
+    if (saveDialog)
+        QMetaObject::invokeMethod(saveDialog, "close");
+    QTest::qWait(50);
+
+    // --- Esc: cancel stroke, then close the OCR panel, then the window ------
+    pressKey(Qt::Key_P);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier,
+                      historyPos(40, 600));
+    QTest::mouseMove(window, historyPos(100, 600));
+    pressKey(Qt::Key_Escape);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
+                        historyPos(100, 600));
+    QTest::qWait(30);
+    check(window->isVisible() && !document.annotations()->isDrawing(),
+          QStringLiteral("Esc with a stroke cancels it, not the window"));
+
+    document.setImage(QImage(sourceDir + QStringLiteral("/testdata/ocr/sample1.png")));
+    QTest::qWait(50);
+    ocr.recognizeRegion(60, 30, 640, 100);
+    timer.restart();
+    while (timer.elapsed() < 5000 && !(ocr.panelVisible() && !ocr.busy()))
+        QTest::qWait(50);
+    check(ocr.panelVisible(), QStringLiteral("the panel is open again"));
+    pressKey(Qt::Key_Escape);
+    QTest::qWait(50);
+    check(!ocr.panelVisible() && window->isVisible(),
+          QStringLiteral("Esc closes the OCR panel before the window"));
+
+    // --- Ctrl+Q quits -------------------------------------------------------
+    pressKey(Qt::Key_Q, Qt::ControlModifier);
+    QTest::qWait(100);
+    check(!window->isVisible(), QStringLiteral("Ctrl+Q closes the window"));
 
     if (failures == 0)
         std::printf("all UI input checks passed\n");
     return failures == 0 ? 0 : 1;
 }
+
+#include "snip_ui_test.moc"

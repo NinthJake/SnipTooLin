@@ -1,0 +1,642 @@
+[
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    100,
+    300
+   ],
+   [
+    100,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    192,
+    300
+   ],
+   [
+    192,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    284,
+    300
+   ],
+   [
+    284,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    376,
+    300
+   ],
+   [
+    376,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    468,
+    300
+   ],
+   [
+    468,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    560,
+    300
+   ],
+   [
+    560,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    652,
+    300
+   ],
+   [
+    652,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    744,
+    300
+   ],
+   [
+    744,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    836,
+    300
+   ],
+   [
+    836,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    928,
+    300
+   ],
+   [
+    928,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1020,
+    300
+   ],
+   [
+    1020,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1112,
+    300
+   ],
+   [
+    1112,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1204,
+    300
+   ],
+   [
+    1204,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1296,
+    300
+   ],
+   [
+    1296,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1388,
+    300
+   ],
+   [
+    1388,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1480,
+    300
+   ],
+   [
+    1480,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1572,
+    300
+   ],
+   [
+    1572,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1664,
+    300
+   ],
+   [
+    1664,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1756,
+    300
+   ],
+   [
+    1756,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1848,
+    300
+   ],
+   [
+    1848,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    1940,
+    300
+   ],
+   [
+    1940,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2032,
+    300
+   ],
+   [
+    2032,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2124,
+    300
+   ],
+   [
+    2124,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2216,
+    300
+   ],
+   [
+    2216,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2308,
+    300
+   ],
+   [
+    2308,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2400,
+    300
+   ],
+   [
+    2400,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2492,
+    300
+   ],
+   [
+    2492,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2584,
+    300
+   ],
+   [
+    2584,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2676,
+    300
+   ],
+   [
+    2676,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2768,
+    300
+   ],
+   [
+    2768,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2860,
+    300
+   ],
+   [
+    2860,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    2952,
+    300
+   ],
+   [
+    2952,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3044,
+    300
+   ],
+   [
+    3044,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3136,
+    300
+   ],
+   [
+    3136,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3228,
+    300
+   ],
+   [
+    3228,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3320,
+    300
+   ],
+   [
+    3320,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3412,
+    300
+   ],
+   [
+    3412,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3504,
+    300
+   ],
+   [
+    3504,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3596,
+    300
+   ],
+   [
+    3596,
+    1800
+   ]
+  ]
+ },
+ {
+  "tool": "blur",
+  "mode": "scramble",
+  "radius": 50,
+  "strength": 16,
+  "points": [
+   [
+    3688,
+    300
+   ],
+   [
+    3688,
+    1800
+   ]
+  ]
+ }
+]
