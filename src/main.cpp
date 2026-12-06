@@ -1,4 +1,5 @@
 #include "ImageDocument.h"
+#include "OcrEngine.h"
 
 #include <QBuffer>
 #include <QDateTime>
@@ -14,67 +15,141 @@
 #include <QQuickWindow>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+#include <QtMath>
+
+#include <cstdio>
 
 namespace {
 
 constexpr auto kWindowTitle = "snip";
 
+// Qt 6.12 drops qCritical output when stderr is not a terminal, but CLI
+// diagnostics have to reach stderr when it is redirected too.
+void reportError(const QString &message)
+{
+    const QByteArray bytes = message.toLocal8Bit();
+    fwrite(bytes.constData(), 1, size_t(bytes.size()), stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
+}
+
 struct Options
 {
     QString inputFile;
     QString dumpFile;
+    QString ocrRegion;
     bool dump = false;
     bool captured = false;
+    bool ocr = false;
+    bool ocrBoxes = false;
     bool help = false;
+    // Parsing errors exit 1, except for anything on the --ocr command line.
+    int errorExitCode = 1;
 };
 
 void printUsage()
 {
-    qInfo().noquote()
-        << "usage: snip [--captured] [<file.png>]\n"
+    QTextStream out(stdout);
+    out << "usage: snip [--captured] [<file.png>]\n"
            "       snip --dump <out.png> <file.png>\n"
+           "       snip --ocr <file.png> [--ocr-region X,Y,W,H] [--ocr-boxes]\n"
            "\n"
            "  <file.png>    image to open (default: read an image from the clipboard)\n"
            "  --captured    mark the image as a fresh capture: copy it to the clipboard,\n"
            "                auto-save it and delete its $XDG_RUNTIME_DIR/snip temp file\n"
            "                on exit (snip-capture passes this)\n"
            "  --dump OUT    render the editor window offscreen to OUT and exit\n"
-           "  -h, --help    show this help";
+           "  --ocr         print the text tesseract finds in the image and exit\n"
+           "  --ocr-region  OCR only this rectangle (X,Y,W,H in image pixels)\n"
+           "  --ocr-boxes   print one word per line: x y w h conf text\n"
+           "  -h, --help    show this help\n";
+    out.flush();
 }
 
 // Parses argv without touching Qt so that the platform can be chosen before
 // QGuiApplication is constructed (--dump needs the offscreen platform).
 bool parseOptions(const QStringList &args, Options *options)
 {
+    for (const QString &arg : args) {
+        if (arg == QLatin1String("--ocr") || arg == QLatin1String("--ocr-boxes")
+            || arg == QLatin1String("--ocr-region")) {
+            options->errorExitCode = 2;
+            break;
+        }
+    }
+
     for (int i = 1; i < args.size(); ++i) {
         const QString &arg = args.at(i);
         if (arg == QLatin1String("--dump")) {
             if (i + 1 >= args.size()) {
-                qCritical("snip: --dump needs an output file");
+                reportError(QStringLiteral("snip: --dump needs an output file"));
                 return false;
             }
             options->dump = true;
             options->dumpFile = args.at(++i);
         } else if (arg == QLatin1String("--captured")) {
             options->captured = true;
+        } else if (arg == QLatin1String("--ocr")) {
+            options->ocr = true;
+        } else if (arg == QLatin1String("--ocr-boxes")) {
+            options->ocrBoxes = true;
+        } else if (arg == QLatin1String("--ocr-region")) {
+            if (i + 1 >= args.size()) {
+                reportError(QStringLiteral("snip: --ocr-region needs X,Y,W,H"));
+                return false;
+            }
+            options->ocrRegion = args.at(++i);
         } else if (arg == QLatin1String("--help") || arg == QLatin1String("-h")) {
             options->help = true;
         } else if (arg.startsWith(QLatin1Char('-'))) {
-            qCritical().noquote() << "snip: unknown option" << arg;
+            reportError(QStringLiteral("snip: unknown option ") + arg);
             return false;
         } else if (options->inputFile.isEmpty()) {
             options->inputFile = arg;
         } else {
-            qCritical().noquote() << "snip: unexpected argument" << arg;
+            reportError(QStringLiteral("snip: unexpected argument ") + arg);
             return false;
         }
     }
     if (options->dump && options->inputFile.isEmpty()) {
-        qCritical("snip: --dump needs an image file");
+        reportError(QStringLiteral("snip: --dump needs an image file"));
         return false;
     }
+    if (options->ocr) {
+        if (options->inputFile.isEmpty()) {
+            reportError(QStringLiteral("snip: --ocr needs an image file"));
+            return false;
+        }
+        if (options->dump) {
+            reportError(QStringLiteral("snip: --ocr and --dump cannot be combined"));
+            return false;
+        }
+    } else if (options->ocrBoxes || !options->ocrRegion.isEmpty()) {
+        reportError(QStringLiteral("snip: --ocr-boxes and --ocr-region need --ocr"));
+        return false;
+    }
+    return true;
+}
+
+// Parses X,Y,W,H where the width and height are positive.
+bool parseOcrRegion(const QString &text, QRect *region)
+{
+    const QStringList parts = text.split(QLatin1Char(','));
+    if (parts.size() != 4)
+        return false;
+    int values[4] = {0, 0, 0, 0};
+    for (int i = 0; i < 4; ++i) {
+        bool ok = false;
+        values[i] = parts.at(i).trimmed().toInt(&ok);
+        if (!ok)
+            return false;
+    }
+    if (values[2] <= 0 || values[3] <= 0)
+        return false;
+    *region = QRect(values[0], values[1], values[2], values[3]);
     return true;
 }
 
@@ -279,22 +354,72 @@ int main(int argc, char *argv[])
     Options options;
     if (!parseOptions(args, &options)) {
         printUsage();
-        return 1;
+        return options.errorExitCode;
     }
     if (options.help) {
         printUsage();
         return 0;
     }
 
-    if (options.dump) {
-        // The test hook has to work with no display and no GPU.
+    if (options.dump || options.ocr) {
+        // Both modes have to work with no display and no GPU.
         qputenv("QT_QPA_PLATFORM", "offscreen");
-        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+        if (options.dump)
+            QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     }
 
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("snip"));
     QGuiApplication::setDesktopFileName(QStringLiteral("snip"));
+
+    if (options.ocr) {
+        const QString path = QFileInfo(options.inputFile).absoluteFilePath();
+        const QImage image(path);
+        if (image.isNull()) {
+            reportError(QStringLiteral("snip: not a readable image: ") + options.inputFile);
+            return 4;
+        }
+
+        QRect region;
+        if (!options.ocrRegion.isEmpty()) {
+            if (!parseOcrRegion(options.ocrRegion, &region)) {
+                reportError(QStringLiteral(
+                    "snip: --ocr-region needs X,Y,W,H with a positive width and height"));
+                return 2;
+            }
+            if (!region.intersects(image.rect())) {
+                reportError(QStringLiteral("snip: --ocr-region is outside the image"));
+                return 2;
+            }
+            region = region.intersected(image.rect());
+        }
+
+        const OcrResult result = OcrEngine().recognize(image, region);
+        if (result.error == OcrResult::Error::EngineMissing) {
+            reportError(result.errorString);
+            return 3;
+        }
+        if (!result.ok()) {
+            reportError(QStringLiteral("snip: OCR failed: ") + result.errorString);
+            return 1;
+        }
+
+        QTextStream out(stdout);
+        if (options.ocrBoxes) {
+            for (const OcrWord &word : result.words) {
+                out << qRound(word.box.x()) << '\t' << qRound(word.box.y()) << '\t'
+                    << qRound(word.box.width()) << '\t' << qRound(word.box.height())
+                    << '\t' << QString::number(word.confidence, 'f', 1) << '\t'
+                    << word.text << '\n';
+            }
+        } else {
+            out << result.text;
+            if (!result.text.isEmpty())
+                out << '\n';
+        }
+        out.flush();
+        return 0;
+    }
 
     QString inputPath;
     QImage image;

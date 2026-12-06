@@ -1,0 +1,4 @@
+Build finished in 12 seconds.
+Warning: one file was skipped.
+Open the output folder to inspect it.
+Press Enter to run the task again.
