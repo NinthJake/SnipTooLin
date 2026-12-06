@@ -1,0 +1,7 @@
+The wide capture holds a whole desktop.
+Line two stays readable at normal size.
+Line three checks the middle of the frame.
+Line four keeps going down the page.
+Line five is near the lower half.
+Line six is almost at the bottom.
+Line seven finishes the block.

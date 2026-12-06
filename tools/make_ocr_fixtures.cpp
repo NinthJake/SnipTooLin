@@ -120,6 +120,29 @@ void screenshotBlock(const QString &dir)
     saveExpected(dir + "/screenshot-block.expected.txt", lines);
 }
 
+// 5. Full 1200x800 frame, used for the timing check in the acceptance.
+void wideCapture(const QString &dir)
+{
+    const QStringList lines = {
+        QStringLiteral("The wide capture holds a whole desktop."),
+        QStringLiteral("Line two stays readable at normal size."),
+        QStringLiteral("Line three checks the middle of the frame."),
+        QStringLiteral("Line four keeps going down the page."),
+        QStringLiteral("Line five is near the lower half."),
+        QStringLiteral("Line six is almost at the bottom."),
+        QStringLiteral("Line seven finishes the block."),
+    };
+    QImage image(1200, 800, QImage::Format_RGB32);
+    image.fill(QColor(0xf7, 0xf8, 0xfa));
+    QPainter p(&image);
+    p.setPen(QColor(0x20, 0x24, 0x29));
+    p.setFont(font(26));
+    drawLines(&p, 60, 80, 90, lines);
+    p.end();
+    save(image, dir + "/wide-1200.png");
+    saveExpected(dir + "/wide-1200.expected.txt", lines);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -134,5 +157,6 @@ int main(int argc, char **argv)
     darkText(dir);
     smallText(dir);
     screenshotBlock(dir);
+    wideCapture(dir);
     return 0;
 }
