@@ -38,8 +38,10 @@ PREFIX=/usr/local ./install.sh  # somewhere else
 
 It is idempotent — a second run rewrites only files whose content changed —
 and it refuses to replace a file it did not install. `--force` replaces such
-files anyway. `--uninstall` removes the recorded files, prints each one, and
-leaves everything else alone. The desktop entry and icon make **Snip** appear
+files anyway. `--uninstall` checks each recorded hash first: files that still
+match are removed and printed, while a file whose content changed since the
+install is kept with a message and the manifest stays for a later attempt.
+Everything else is left alone. The desktop entry and icon make **Snip** appear
 in application menus; the QML is compiled into the binary, so there are no
 runtime data files.
 

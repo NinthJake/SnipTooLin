@@ -310,6 +310,29 @@ else
     notok "uninstall: second run is a no-op"
 fi
 
+# A file replaced after the install is kept by --uninstall: it no longer
+# belongs to the script even though its path is in the manifest.
+changed=$tmp/changed-prefix
+if PREFIX=$changed HOME=$tmp/home "$inst/install.sh" > /dev/null 2>&1; then
+    printf '#!/bin/sh\necho foreign-keep\n' > "$changed/bin/snip"
+    PREFIX=$changed HOME=$tmp/home "$inst/install.sh" --uninstall \
+        > "$tmp/uninstall-changed.log" 2>&1
+    grep -q foreign-keep "$changed/bin/snip" 2>/dev/null \
+        && ok "uninstall: changed file kept" \
+        || notok "uninstall: changed file deleted"
+    grep -q "kept $changed/bin/snip" "$tmp/uninstall-changed.log" \
+        && ok "uninstall: says it kept the changed file" \
+        || notok "uninstall: no message about the changed file"
+    [ -f "$changed/share/snip/manifest" ] \
+        && ok "uninstall: manifest kept for a later attempt" \
+        || notok "uninstall: manifest removed despite kept file"
+    [ ! -e "$changed/bin/snip-capture" ] \
+        && ok "uninstall: unchanged files still removed" \
+        || notok "uninstall: unchanged file left behind"
+else
+    notok "uninstall: changed file kept (install failed)"
+fi
+
 # A prefix that held only snip is removed entirely (rmdir is non-destructive,
 # so ~/.local with other programs survives).
 solo=$tmp/solo-prefix

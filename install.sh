@@ -38,14 +38,31 @@ if [ "$mode" = uninstall ]; then
         echo "install.sh: nothing installed by this script under $prefix"
         exit 0
     fi
+    kept=0
     while read -r rel hash; do
         [ -n "$rel" ] || continue
         dst=$prefix/$rel
-        if [ -e "$dst" ] || [ -L "$dst" ]; then
-            rm -f -- "$dst"
-            echo "removed $dst"
+        if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+            continue
         fi
+        # Only remove what this script wrote: a file whose content changed
+        # since the install belongs to whoever changed it.
+        if [ -L "$dst" ] || [ ! -f "$dst" ] \
+            || [ "$(sha256sum -- "$dst" | cut -d' ' -f1)" != "$hash" ]; then
+            echo "kept $dst (changed since install)" >&2
+            kept=$((kept + 1))
+            continue
+        fi
+        rm -f -- "$dst"
+        echo "removed $dst"
     done < "$manifest"
+
+    if [ "$kept" -gt 0 ]; then
+        echo "kept $kept changed file(s); left $manifest in place" >&2
+        echo "nothing else was touched"
+        exit 0
+    fi
+
     rm -f -- "$manifest"
     echo "removed $manifest"
     # Drop the directories only when nothing else lives in them, so a prefix
