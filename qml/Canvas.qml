@@ -1,13 +1,23 @@
 import QtQuick
 
 // The image plus the drawing surface. Pointer input is translated into image
-// pixels here, so strokes are stored resolution-independent.
+// pixels here, so strokes are stored resolution-independent. The text tool
+// drags an OCR region instead of drawing.
 Item {
     id: canvas
 
+    // "pen"/"highlight" draw, "text" picks an OCR region, "" is view-only.
     property string tool: ""
     property color strokeColor: "#ffffff"
     property real strokeWidth: 4
+
+    // OCR drag state, in canvas item coordinates. Drawn only while the mouse
+    // is down, so it can never end up in a screenshot, the dump or the undo
+    // stack.
+    property point dragStart: Qt.point(0, 0)
+    property rect dragRect: Qt.rect(0, 0, 0, 0)
+
+    signal ocrRegionSelected(int x, int y, int width, int height)
 
     readonly property bool drawingTool: tool === "pen" || tool === "highlight"
     readonly property size imageSize: document.imageSize
@@ -47,6 +57,12 @@ Item {
                 && point.x <= imageSize.width && point.y <= imageSize.height
     }
 
+    function clampToImage(x, y) {
+        const r = imageRect
+        return Qt.point(Math.max(r.x, Math.min(r.x + r.width, x)),
+                        Math.max(r.y, Math.min(r.y + r.height, y)))
+    }
+
     Rectangle {
         anchors.fill: parent
         color: "#141518"
@@ -64,12 +80,35 @@ Item {
         asynchronous: false
     }
 
+    // Word outlines from the OCR panel, in image pixels scaled like the image.
+    Item {
+        id: boxLayer
+        anchors.fill: parent
+        visible: ocr.showBoxes
+        Repeater {
+            model: ocr.showBoxes ? ocr.boxes : []
+            delegate: Rectangle {
+                readonly property rect wordBox: modelData
+                x: canvas.imageRect.x + wordBox.x * canvas.pixelScale
+                y: canvas.imageRect.y + wordBox.y * canvas.pixelScale
+                width: Math.max(1, wordBox.width * canvas.pixelScale)
+                height: Math.max(1, wordBox.height * canvas.pixelScale)
+                color: "transparent"
+                border.color: "#6fb8ff"
+                border.width: 1
+            }
+        }
+    }
+
+    // Freehand drawing: only active for the drawing tools, so it never
+    // swallows the text tool's drags.
     MouseArea {
         id: surface
         anchors.fill: parent
+        enabled: canvas.drawingTool
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
-        cursorShape: canvas.drawingTool ? Qt.CrossCursor : Qt.ArrowCursor
+        cursorShape: Qt.CrossCursor
 
         onPressed: (mouse) => {
             if (!canvas.drawingTool || !canvas.hasImage)
@@ -96,5 +135,59 @@ Item {
 
         onReleased: document.annotations.endStroke()
         onCanceled: document.annotations.cancelStroke()
+    }
+
+    // Live selection while dragging; hidden the moment the mouse is released.
+    Rectangle {
+        visible: textDrag.pressed && dragRect.width > 0 && dragRect.height > 0
+        x: dragRect.x
+        y: dragRect.y
+        width: dragRect.width
+        height: dragRect.height
+        color: "#22ffffff"
+        border.color: "#ffffff"
+        border.width: 1
+    }
+
+    MouseArea {
+        id: textDrag
+        anchors.fill: parent
+        enabled: canvas.tool === "text"
+        cursorShape: Qt.CrossCursor
+
+        onPressed: (mouse) => {
+            const p = canvas.clampToImage(mouse.x, mouse.y)
+            canvas.dragStart = p
+            canvas.dragRect = Qt.rect(p.x, p.y, 0, 0)
+        }
+
+        onPositionChanged: (mouse) => {
+            if (!pressed)
+                return
+            const p = canvas.clampToImage(mouse.x, mouse.y)
+            canvas.dragRect = Qt.rect(Math.min(canvas.dragStart.x, p.x),
+                                      Math.min(canvas.dragStart.y, p.y),
+                                      Math.abs(p.x - canvas.dragStart.x),
+                                      Math.abs(p.y - canvas.dragStart.y))
+        }
+
+        onReleased: {
+            // Read the values out: assigning dragRect back below would also
+            // zero a rect taken straight from the property (QML value alias).
+            const r = Qt.rect(canvas.dragRect.x, canvas.dragRect.y,
+                              canvas.dragRect.width, canvas.dragRect.height)
+            if (r.width < 3 || r.height < 3) {
+                canvas.dragRect = Qt.rect(0, 0, 0, 0)
+                return
+            }
+            const topLeft = canvas.imagePoint(r.x, r.y)
+            const bottomRight = canvas.imagePoint(r.x + r.width, r.y + r.height)
+            const x = Math.round(Math.min(topLeft.x, bottomRight.x))
+            const y = Math.round(Math.min(topLeft.y, bottomRight.y))
+            const width = Math.round(Math.max(topLeft.x, bottomRight.x)) - x
+            const height = Math.round(Math.max(topLeft.y, bottomRight.y)) - y
+            canvas.dragRect = Qt.rect(0, 0, 0, 0)
+            canvas.ocrRegionSelected(x, y, width, height)
+        }
     }
 }

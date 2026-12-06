@@ -1,4 +1,5 @@
 #include "ImageDocument.h"
+#include "OcrController.h"
 #include "OcrEngine.h"
 #include "Settings.h"
 
@@ -48,6 +49,7 @@ struct Options
     QString dumpFile;
     QString ocrRegion;
     QString scriptFile;
+    QString ocrPanelRegion;
     bool dump = false;
     bool captured = false;
     bool ocr = false;
@@ -68,6 +70,7 @@ void printUsage()
     out << "usage: snip [--captured] [<file.png>]\n"
            "       snip --dump <out.png> [--settings] <file.png>\n"
            "       snip --ocr <file.png> [--ocr-region X,Y,W,H] [--ocr-boxes]\n"
+           "       snip --captured --ocr-panel X,Y,W,H [--dump OUT] <file.png>\n"
            "       snip --config-get <group/key>\n"
            "       snip --config-set <group/key> <value>\n"
            "\n"
@@ -81,6 +84,8 @@ void printUsage()
            "  --ocr         print the text tesseract finds in the image and exit\n"
            "  --ocr-region  OCR only this rectangle (X,Y,W,H in image pixels)\n"
            "  --ocr-boxes   print one word per line: x y w h conf text\n"
+           "  --ocr-panel   open the editor with the text panel for this rectangle\n"
+           "                already filled in (headless test hook, works with --dump)\n"
            "  --config-get KEY      print one setting and exit\n"
            "  --config-set KEY VAL  write one setting and exit\n"
            "  -h, --help    show this help\n";
@@ -93,7 +98,8 @@ bool parseOptions(const QStringList &args, Options *options)
 {
     for (const QString &arg : args) {
         if (arg == QLatin1String("--ocr") || arg == QLatin1String("--ocr-boxes")
-            || arg == QLatin1String("--ocr-region")) {
+            || arg == QLatin1String("--ocr-region")
+            || arg == QLatin1String("--ocr-panel")) {
             options->errorExitCode = 2;
             break;
         }
@@ -126,6 +132,12 @@ bool parseOptions(const QStringList &args, Options *options)
                 return false;
             }
             options->ocrRegion = args.at(++i);
+        } else if (arg == QLatin1String("--ocr-panel")) {
+            if (i + 1 >= args.size()) {
+                reportError(QStringLiteral("snip: --ocr-panel needs X,Y,W,H"));
+                return false;
+            }
+            options->ocrPanelRegion = args.at(++i);
         } else if (arg == QLatin1String("--config-get")) {
             if (i + 1 >= args.size()) {
                 reportError(QStringLiteral("snip: --config-get needs a <group/key>"));
@@ -167,8 +179,18 @@ bool parseOptions(const QStringList &args, Options *options)
             reportError(QStringLiteral("snip: --ocr and --dump cannot be combined"));
             return false;
         }
-    } else if (options->ocrBoxes || !options->ocrRegion.isEmpty()) {
-        reportError(QStringLiteral("snip: --ocr-boxes and --ocr-region need --ocr"));
+        if (!options->ocrPanelRegion.isEmpty()) {
+            reportError(QStringLiteral("snip: --ocr and --ocr-panel cannot be combined"));
+            return false;
+        }
+    } else if (!options->ocrRegion.isEmpty()
+               || (options->ocrBoxes && options->ocrPanelRegion.isEmpty())) {
+        reportError(QStringLiteral(
+            "snip: --ocr-region needs --ocr, --ocr-boxes needs --ocr or --ocr-panel"));
+        return false;
+    }
+    if (!options->ocrPanelRegion.isEmpty() && options->inputFile.isEmpty()) {
+        reportError(QStringLiteral("snip: --ocr-panel needs an image file"));
         return false;
     }
     if (options->configSet || !options->configGet.isEmpty()) {
@@ -540,6 +562,21 @@ int main(int argc, char *argv[])
                          [inputPath]() { removeCaptureTemp(inputPath); });
     }
 
+    // --ocr-panel only fills the panel; the region is still validated here
+    // because it depends on the loaded image.
+    QRect panelRegion;
+    if (!options.ocrPanelRegion.isEmpty()) {
+        if (!parseOcrRegion(options.ocrPanelRegion, &panelRegion)
+            || panelRegion.width() < 2 || panelRegion.height() < 2
+            || !panelRegion.intersects(image.rect())) {
+            reportError(QStringLiteral("snip: --ocr-panel needs X,Y,W,H inside the image"));
+            if (options.captured)
+                removeCaptureTemp(inputPath);
+            return 2;
+        }
+        panelRegion = panelRegion.intersected(image.rect());
+    }
+
     ImageDocument document;
     document.setImage(image);
 
@@ -562,9 +599,14 @@ int main(int argc, char *argv[])
     engine.addImageProvider(QStringLiteral("doc"),
                             new ImageDocumentProvider(&document));
     AppController controller(&document);
+    OcrController ocr(&document);
+    // In --ocr-panel mode --ocr-boxes becomes the overlay toggle, so headless
+    // dumps can show the boxes too.
+    ocr.setShowBoxes(options.ocrBoxes);
     engine.rootContext()->setContextProperty(QStringLiteral("document"), &document);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("settings"), &settings);
+    engine.rootContext()->setContextProperty(QStringLiteral("ocr"), &ocr);
 
     engine.loadFromModule("Snip", "Main");
     if (engine.rootObjects().isEmpty()) {
@@ -609,18 +651,40 @@ int main(int argc, char *argv[])
         };
 
         // Render at least one frame before grabbing: the image provider is
-        // asked for its image when the scene graph is built.
-        QObject::connect(window, &QQuickWindow::frameSwapped, window,
-                         [&]() { writeFrame(); app.quit(); });
-        QTimer::singleShot(3000, &app, [&]() {
-            qWarning("snip: timed out waiting for the first frame");
-            writeFrame();
-            app.quit();
-        });
+        // asked for its image when the scene graph is built. With --ocr-panel
+        // the panel is only complete once OCR has finished, so the grab waits
+        // for that result and then lets the updated frame render.
+        if (panelRegion.isEmpty()) {
+            QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                             [&]() { writeFrame(); app.quit(); });
+            QTimer::singleShot(3000, &app, [&]() {
+                qWarning("snip: timed out waiting for the first frame");
+                writeFrame();
+                app.quit();
+            });
+        } else {
+            QObject::connect(&ocr, &OcrController::finished, window, [&]() {
+                QTimer::singleShot(250, &app, [&]() {
+                    writeFrame();
+                    app.quit();
+                });
+            });
+            QTimer::singleShot(10000, &app, [&]() {
+                qWarning("snip: timed out waiting for the OCR panel");
+                writeFrame();
+                app.quit();
+            });
+            ocr.recognizeRegion(panelRegion.x(), panelRegion.y(),
+                                panelRegion.width(), panelRegion.height());
+        }
 
         app.exec();
         return exitCode;
     }
+
+    if (!panelRegion.isEmpty())
+        ocr.recognizeRegion(panelRegion.x(), panelRegion.y(),
+                            panelRegion.width(), panelRegion.height());
 
     window->show();
 

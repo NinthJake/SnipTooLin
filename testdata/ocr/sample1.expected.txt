@@ -1,0 +1,3 @@
+Read the text inside the box.
+Copy all puts every line on the clipboard.
+Click a line to copy just that line.

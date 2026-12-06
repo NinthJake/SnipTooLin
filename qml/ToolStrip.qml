@@ -1,7 +1,7 @@
 import QtQuick
 
-// Left vertical tool strip: the two working tools pick, the rest are
-// placeholders for the later tasks.
+// Left vertical tool strip: pen and highlighter draw, the text button picks an
+// OCR region, shape and blur are placeholders until their tasks land.
 Item {
     id: strip
 
@@ -50,7 +50,7 @@ Item {
         ToolButton {
             symbol: "T" // text / OCR
             tool: "text"
-            placeholder: true
+            current: strip.currentTool === "text"
         }
     }
 

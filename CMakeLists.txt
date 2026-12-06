@@ -5,7 +5,7 @@ project(snip VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Gui Qml)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Gui Qml Concurrent)
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(snip
@@ -17,6 +17,8 @@ qt_add_executable(snip
     src/ImageDocument.h
     src/OcrEngine.cpp
     src/OcrEngine.h
+    src/OcrController.cpp
+    src/OcrController.h
     src/Settings.cpp
     src/Settings.h
 )
@@ -29,6 +31,7 @@ set_source_files_properties(qml/SettingsDialog.qml PROPERTIES QT_RESOURCE_ALIAS 
 set_source_files_properties(qml/ToolBar.qml PROPERTIES QT_RESOURCE_ALIAS ToolBar.qml)
 set_source_files_properties(qml/ToolOptions.qml PROPERTIES QT_RESOURCE_ALIAS ToolOptions.qml)
 set_source_files_properties(qml/ToolStrip.qml PROPERTIES QT_RESOURCE_ALIAS ToolStrip.qml)
+set_source_files_properties(qml/OcrPanel.qml PROPERTIES QT_RESOURCE_ALIAS OcrPanel.qml)
 
 qt_add_qml_module(snip
     URI Snip
@@ -40,9 +43,10 @@ qt_add_qml_module(snip
         qml/ToolBar.qml
         qml/ToolOptions.qml
         qml/ToolStrip.qml
+        qml/OcrPanel.qml
 )
 
-target_link_libraries(snip PRIVATE Qt6::Quick)
+target_link_libraries(snip PRIVATE Qt6::Quick Qt6::Concurrent)
 
 target_compile_options(snip PRIVATE -Wall -Wextra)
 
