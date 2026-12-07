@@ -1,3 +1,6 @@
+<img width="1571" height="671" alt="image" src="https://github.com/user-attachments/assets/74837564-8cd1-41e7-891f-4778488ab571" />
+
+
 # snip
 
 A small Wayland screenshot editor. `snip` opens an image in a Qt Quick window,
