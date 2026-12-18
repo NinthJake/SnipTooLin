@@ -226,6 +226,7 @@ select the offscreen platform themselves.
 ```sh
 snip --dump out.png image.png                     # 1280x800 window render
 snip --dump out.png --settings image.png          # with the settings dialog open
+snip --dump out.png --zoom 4 --center 100,80 image.png   # zoomed view (1 = 100%)
 snip --ocr image.png                              # text on stdout
 snip --ocr image.png --ocr-region 10,20,400,120   # text of a crop
 snip --ocr image.png --ocr-boxes                  # x y w h conf text
@@ -328,3 +329,12 @@ a real capture would.
 ## Licence
 
 MIT — see `LICENSE`.
+
+## Zoom and pan
+
+The plain mouse wheel zooms around the cursor (touchpad scrolling zooms
+smoothly), from the fit size up to 32×; above 100% pixels stay sharp. Pan by
+dragging with the middle button. Ctrl+0 or a double middle click returns to
+fit, as does a double left click when no tool is selected. Tools, the OCR
+region and the saved/copied image all work in image pixels, so they are
+unaffected by the zoom.

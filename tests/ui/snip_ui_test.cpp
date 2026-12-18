@@ -21,6 +21,8 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
+#include <cmath>
 
 #include <cstdio>
 
@@ -612,6 +614,99 @@ int main(int argc, char **argv)
     QTest::qWait(50);
     check(!ocr.panelVisible() && window->isVisible(),
           QStringLiteral("Esc closes the OCR panel before the window"));
+
+    // --- Zoom and pan --------------------------------------------------------
+    {
+        pressKey(Qt::Key_P);
+        QTest::qWait(30);
+        const auto num = [&](const char *name) { return canvas->property(name).toDouble(); };
+        const auto ipt = [&](qreal x, qreal y) {
+            QVariant r;
+            QMetaObject::invokeMethod(canvas, "imagePoint", Q_RETURN_ARG(QVariant, r),
+                                      Q_ARG(QVariant, x), Q_ARG(QVariant, y));
+            return r.toPointF();
+        };
+        const auto wheel = [&](QPointF itemPos, int delta, Qt::KeyboardModifiers mods = {}) {
+            const QPointF local = canvas->mapToScene(itemPos);
+            QWheelEvent event(local, window->mapToGlobal(local), QPoint(), QPoint(0, delta),
+                              Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QGuiApplication::sendEvent(window, &event);
+            QTest::qWait(30);
+        };
+        const qreal fit = num("fitScale");
+        const QPointF centre(canvas->width() / 2, canvas->height() / 2);
+        for (int i = 0; i < 6; ++i)
+            wheel(centre, 120);
+        // Off-centre cursor with both axes overflowing: no clamping, so the
+        // anchor must hold exactly.
+        const QPointF cursor(canvas->width() * 0.4, canvas->height() * 0.45);
+        const QPointF under = ipt(cursor.x(), cursor.y());
+        wheel(cursor, 120);
+        const qreal zoomed = num("pixelScale");
+        check(zoomed > fit * 3 && !canvas->property("fitMode").toBool(),
+              QStringLiteral("wheel up zooms in"));
+        const QPointF after = ipt(cursor.x(), cursor.y());
+        check(std::abs(after.x() - under.x()) < 0.5 && std::abs(after.y() - under.y()) < 0.5,
+              QStringLiteral("the pixel under the cursor stays put while zooming"));
+        const QPointF back = canvas->property("imageRect").toRectF().topLeft()
+                             + QPointF(100 * zoomed, 60 * zoomed);
+        check(std::abs(ipt(back.x(), back.y()).x() - 100) < 1e-6,
+              QStringLiteral("imagePoint inverts the zoomed mapping"));
+
+        // A stroke at zoom lands on the image pixels under the pointer.
+        const QRectF zr = canvas->property("imageRect").toRectF();
+        const QPointF target(zr.x() + (-zr.x() + canvas->width() / 2) , canvas->height() / 2);
+        const QPointF tImage = ipt(target.x(), target.y());
+        const QImage beforeZoomStroke = document.renderedImage();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier,
+                          windowPoint(canvas, target.x(), target.y()));
+        QTest::mouseMove(window, windowPoint(canvas, target.x() + 10, target.y()));
+        QTest::mouseMove(window, windowPoint(canvas, target.x() + 40, target.y()));
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
+                            windowPoint(canvas, target.x() + 40, target.y()));
+        QTest::qWait(30);
+        const QImage strokeImage = document.renderedImage();
+        const int sx = int(tImage.x() + 20 / zoomed);
+        const int sy = int(tImage.y());
+        check(strokeImage.size() == beforeZoomStroke.size()
+                  && strokeImage.pixel(sx, sy) != beforeZoomStroke.pixel(sx, sy),
+              QStringLiteral("a stroke drawn while zoomed marks the image pixel under the pointer"));
+        document.undo();
+        QTest::qWait(20);
+
+        // Middle drag pans; the image never leaves a gap on an overflowing side.
+        const QRectF r0 = canvas->property("imageRect").toRectF();
+        const QPoint mid = windowPoint(canvas, canvas->width() / 2, canvas->height() / 2);
+        QTest::mousePress(window, Qt::MiddleButton, Qt::NoModifier, mid);
+        QTest::mouseMove(window, mid + QPoint(15, 10));
+        QTest::mouseMove(window, mid + QPoint(40, 25));
+        QTest::mouseRelease(window, Qt::MiddleButton, Qt::NoModifier, mid + QPoint(40, 25));
+        QTest::qWait(30);
+        const QRectF r1 = canvas->property("imageRect").toRectF();
+        check(std::abs((r1.x() - r0.x()) - 40) < 1.5 || r1.x() == 0,
+              QStringLiteral("a middle drag pans the view"));
+        for (int i = 0; i < 40; ++i)
+            wheel(cursor, 120);
+        check(num("pixelScale") == 32, QStringLiteral("zoom tops out at 32x"));
+        QTest::mousePress(window, Qt::MiddleButton, Qt::NoModifier, mid);
+        QTest::mouseMove(window, mid + QPoint(300, 300));
+        QTest::mouseMove(window, mid + QPoint(2000, 2000));
+        QTest::mouseRelease(window, Qt::MiddleButton, Qt::NoModifier, mid + QPoint(2000, 2000));
+        QTest::qWait(30);
+        const QRectF r2 = canvas->property("imageRect").toRectF();
+        check(r2.x() <= 0.001 && r2.y() <= 0.001
+                  && r2.right() >= canvas->width() - 0.001
+                  && r2.bottom() >= canvas->height() - 0.001,
+              QStringLiteral("panning is clamped so no gap shows"));
+
+        for (int i = 0; i < 80; ++i)
+            wheel(cursor, -120);
+        check(num("pixelScale") == fit && canvas->property("fitMode").toBool(),
+              QStringLiteral("wheel down stops at fit and re-enters fit mode"));
+        wheel(cursor, 120);
+        pressKey(Qt::Key_0, Qt::ControlModifier);
+        check(canvas->property("fitMode").toBool(), QStringLiteral("Ctrl+0 returns to fit"));
+    }
 
     // --- Ctrl+Q quits -------------------------------------------------------
     pressKey(Qt::Key_Q, Qt::ControlModifier);
