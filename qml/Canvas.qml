@@ -280,9 +280,6 @@ Item {
         acceptedButtons: Qt.LeftButton
         cursorShape: Qt.CrossCursor
 
-        // A MouseArea accepts the wheel by default, which would hide it from
-        // the canvas's WheelHandler (the parent) under a real mouse.
-
         onPressed: (mouse) => {
             if (!canvas.drawingTool || !canvas.hasImage)
                 return
@@ -356,7 +353,6 @@ Item {
         anchors.fill: parent
         enabled: canvas.tool === "text"
         cursorShape: Qt.CrossCursor
-
 
         onPressed: (mouse) => {
             const p = canvas.clampToImage(mouse.x, mouse.y)
