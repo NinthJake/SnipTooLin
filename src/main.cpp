@@ -27,6 +27,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+#include <QWheelEvent>
 #include <QtMath>
 
 #include <cstdio>
@@ -609,6 +610,29 @@ int runConfigCommand(const Options &options)
 
 } // namespace
 
+// SNIP_DEBUG_WHEEL=1 logs every wheel event the application receives, to
+// tell a compositor/Qt delivery problem from a QML handling one. Qt logs to
+// the journal unless QT_FORCE_STDERR_LOGGING=1.
+class WheelLogger : public QObject
+{
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Wheel && watched->isWindowType()) {
+            auto *wheel = static_cast<QWheelEvent *>(event);
+            qInfo().noquote()
+                << "snip: wheel" << watched->metaObject()->className()
+                << "angle" << wheel->angleDelta() << "pixel" << wheel->pixelDelta()
+                << "phase" << int(wheel->phase()) << "mods" << int(wheel->modifiers())
+                << "source" << int(wheel->source())
+                << "device" << wheel->device()->name() << int(wheel->device()->type())
+                << "pointer" << int(wheel->pointingDevice()->pointerType()) << "pos" << wheel->position();
+        }
+        return false;
+    }
+};
+
 int main(int argc, char *argv[])
 {
     QStringList args;
@@ -645,6 +669,9 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+    WheelLogger wheelLogger;
+    if (qEnvironmentVariableIntValue("SNIP_DEBUG_WHEEL") != 0)
+        app.installEventFilter(&wheelLogger);
     QGuiApplication::setApplicationName(QStringLiteral("snip"));
     QGuiApplication::setDesktopFileName(QStringLiteral("snip"));
 

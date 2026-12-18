@@ -21,6 +21,7 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QPointingDevice>
 #include <QWheelEvent>
 #include <cmath>
 
@@ -626,10 +627,19 @@ int main(int argc, char **argv)
                                       Q_ARG(QVariant, x), Q_ARG(QVariant, y));
             return r.toPointF();
         };
+        // Qt Wayland reports every wheel event from a device of type
+        // TouchScreen with pointer type Finger and a pixelDelta of 15 per
+        // notch (seen with SNIP_DEBUG_WHEEL=1 on Hyprland). Mimic that:
+        // WheelHandler's default devices (mouse, touchpad) rejected it.
+        static QPointingDevice waylandWheelDevice(
+            QStringLiteral("wayland-wheel"), 1, QInputDevice::DeviceType::TouchScreen,
+            QPointingDevice::PointerType::Finger, QInputDevice::Capability::Scroll
+                | QInputDevice::Capability::Position, 1, 0);
         const auto wheel = [&](QPointF itemPos, int delta, Qt::KeyboardModifiers mods = {}) {
             const QPointF local = canvas->mapToScene(itemPos);
-            QWheelEvent event(local, window->mapToGlobal(local), QPoint(), QPoint(0, delta),
-                              Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QWheelEvent event(local, window->mapToGlobal(local), QPoint(0, delta / 8),
+                              QPoint(0, delta), Qt::NoButton, mods, Qt::NoScrollPhase,
+                              false, Qt::MouseEventNotSynthesized, &waylandWheelDevice);
             QGuiApplication::sendEvent(window, &event);
             QTest::qWait(30);
         };
