@@ -21,6 +21,7 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QStandardPaths>
@@ -849,20 +850,35 @@ int main(int argc, char *argv[])
     if (options.dump) {
         window->resize(1280, 800);
         window->show();
+        // The view is applied once the canvas has its real size: before the
+        // window is laid out the fit scale and the pan limits are meaningless.
+        // No frame is grabbed until then (viewApplied).
+        bool viewApplied = true;
         if (options.dumpZoom > 0 || options.dumpCenterSet) {
             QObject *canvas = window->findChild<QObject *>(QStringLiteral("canvas"));
             if (!canvas) {
                 qCritical("snip: canvas not found");
                 return 1;
             }
-            const double zoom = options.dumpZoom > 0
-                ? options.dumpZoom : canvas->property("fitScale").toDouble();
-            const double cx = options.dumpCenterSet
-                ? options.dumpCenterX : image.width() / 2.0;
-            const double cy = options.dumpCenterSet
-                ? options.dumpCenterY : image.height() / 2.0;
-            QMetaObject::invokeMethod(canvas, "setView", Q_ARG(QVariant, zoom),
-                                      Q_ARG(QVariant, cx), Q_ARG(QVariant, cy));
+            viewApplied = false;
+            auto applyView = [&, canvas]() {
+                if (viewApplied || canvas->property("width").toDouble() <= 0
+                    || canvas->property("height").toDouble() <= 0)
+                    return;
+                viewApplied = true;
+                const double zoom = options.dumpZoom > 0
+                    ? options.dumpZoom : canvas->property("fitScale").toDouble();
+                const double cx = options.dumpCenterSet
+                    ? options.dumpCenterX : image.width() / 2.0;
+                const double cy = options.dumpCenterSet
+                    ? options.dumpCenterY : image.height() / 2.0;
+                QMetaObject::invokeMethod(canvas, "setView", Q_ARG(QVariant, zoom),
+                                          Q_ARG(QVariant, cx), Q_ARG(QVariant, cy));
+            };
+            auto *canvasItem = qobject_cast<QQuickItem *>(canvas);
+            QObject::connect(canvasItem, &QQuickItem::widthChanged, window, applyView);
+            QObject::connect(canvasItem, &QQuickItem::heightChanged, window, applyView);
+            applyView();
         }
 
         bool saved = false;
@@ -891,7 +907,12 @@ int main(int argc, char *argv[])
         // for that result and then lets the updated frame render.
         if (panelRegion.isEmpty()) {
             QObject::connect(window, &QQuickWindow::frameSwapped, window,
-                             [&]() { writeFrame(); app.quit(); });
+                             [&]() {
+                                 if (!viewApplied)
+                                     return;
+                                 writeFrame();
+                                 app.quit();
+                             });
             QTimer::singleShot(3000, &app, [&]() {
                 qWarning("snip: timed out waiting for the first frame");
                 writeFrame();
