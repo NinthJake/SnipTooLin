@@ -224,9 +224,16 @@ Item {
     // The plain wheel zooms around the cursor; pixelDelta (touchpads) zooms
     // proportionally, mouse notches use a fixed step.
     WheelHandler {
+        // The default (mouse and touchpad) rejects the Wayland pointer's
+        // wheel events, so a real mouse never zoomed.
+        acceptedDevices: PointerDevice.AllDevices
         acceptedModifiers: Qt.NoModifier
         onWheel: event => {
-            const d = event.pixelDelta.y !== 0
+            // A real mouse wheel also reports a pixelDelta (15 per notch) but
+            // has no scroll phase: take the notch step. Touchpads report a
+            // phase and a continuous pixelDelta.
+            const continuous = event.phase !== Qt.NoScrollPhase && event.pixelDelta.y !== 0
+            const d = continuous
                 ? Math.exp(event.pixelDelta.y * 0.004)
                 : Math.pow(1.2, event.angleDelta.y / 120)
             if (d !== 1)
@@ -272,6 +279,9 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
         cursorShape: Qt.CrossCursor
+
+        // A MouseArea accepts the wheel by default, which would hide it from
+        // the canvas's WheelHandler (the parent) under a real mouse.
 
         onPressed: (mouse) => {
             if (!canvas.drawingTool || !canvas.hasImage)
@@ -346,6 +356,7 @@ Item {
         anchors.fill: parent
         enabled: canvas.tool === "text"
         cursorShape: Qt.CrossCursor
+
 
         onPressed: (mouse) => {
             const p = canvas.clampToImage(mouse.x, mouse.y)
