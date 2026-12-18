@@ -107,8 +107,21 @@ Item {
     }
 
     // Zoom (item px per image px) with image point (cx, cy) at the centre.
+    // The centre is stored as asked: imageRect applies the keep-64 rule when
+    // it is evaluated, so a call made before the window has its real size
+    // (--dump) is not clamped against a bogus one.
     function setView(scale, cx, cy) {
-        setViewAt(scale, cx, cy, width / 2, height / 2)
+        if (!hasImage)
+            return
+        const s = Math.max(minScale, Math.min(maxScale, scale))
+        if (s <= fitScale * (1 + 1e-9)) {
+            fitMode = true
+            return
+        }
+        zoomScale = s
+        fitMode = false
+        centerX = cx
+        centerY = cy
     }
 
     function zoomBy(factor, px, py) {

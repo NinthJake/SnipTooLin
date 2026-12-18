@@ -337,7 +337,7 @@ smoothly), from the fit size up to 32×; above 100% pixels stay sharp. Pan by
 dragging with the middle button, at any zoom (also at fit): the image can be
 dragged past its edges into empty canvas, as long as 64 px of it (or all of it,
 if smaller) stay in view. Zooming keeps the point under the cursor fixed;
-only reaching the fit size by wheel, or Ctrl+0, re-centres. Ctrl+0 or a double middle click returns to
-fit, as does a double left click when no tool is selected. Tools, the OCR
+only reaching the fit size by wheel, or Ctrl+0, re-centres. Ctrl+0 or a
+double middle click returns to fit, as does a double left click when no tool is selected. Tools, the OCR
 region and the saved/copied image all work in image pixels, so they are
 unaffected by the zoom.
