@@ -77,22 +77,24 @@ Item {
                        axisOrigin(height, h, centerY * s), w, h)
     }
 
-    // Origin of the image along one axis: centred when it fits, otherwise
-    // clamped so no gap shows on a side the image overflows.
+    // Origin of the image along one axis for the image point `centre` (item
+    // px) shown at the view centre. The view is free: the image may leave the
+    // item on any side, but at least keepVisible px of it (all of it, if
+    // smaller) stay in view so it cannot be lost.
+    readonly property real keepVisible: 64
     function axisOrigin(view, size, centre) {
-        if (size <= view)
-            return (view - size) / 2
-        return Math.min(0, Math.max(view - size, view / 2 - centre))
+        const keep = Math.min(keepVisible, size)
+        return Math.min(view - keep, Math.max(keep - size, view / 2 - centre))
     }
 
-    // Shows image point (ix, iy) at item position (px, py) at scale s,
-    // clamped, and stores the resulting view. Back at the fit scale it
-    // returns to fit mode so a window resize keeps following the window.
-    function setViewAt(s, ix, iy, px, py) {
+    // Shows image point (ix, iy) at item position (px, py) at scale s and
+    // stores the resulting view. Reaching the fit scale this way (wheel,
+    // setView) re-enters fit mode, which re-centres; panning never does.
+    function setViewAt(s, ix, iy, px, py, allowFit) {
         if (!hasImage)
             return
         s = Math.max(minScale, Math.min(maxScale, s))
-        if (s <= fitScale * (1 + 1e-9)) {
+        if (allowFit !== false && s <= fitScale * (1 + 1e-9)) {
             fitMode = true
             return
         }
@@ -114,11 +116,12 @@ Item {
         setViewAt(pixelScale * factor, p.x, p.y, px, py)
     }
 
+    // Moves the image by (dx, dy) item px, at any zoom including fit.
     function panBy(dx, dy) {
         const r = imageRect
         const s = pixelScale
         setViewAt(s, (width / 2 - (r.x + dx)) / s, (height / 2 - (r.y + dy)) / s,
-                  width / 2, height / 2)
+                  width / 2, height / 2, false)
     }
 
     function fitToView() {
@@ -250,7 +253,7 @@ Item {
         property real lastY: 0
         onActiveChanged: { lastX = 0; lastY = 0 }
         onTranslationChanged: {
-            if (!active || canvas.fitMode)
+            if (!active)
                 return
             canvas.panBy(translation.x - lastX, translation.y - lastY)
             lastX = translation.x

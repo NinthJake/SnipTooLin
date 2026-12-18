@@ -698,22 +698,58 @@ int main(int argc, char **argv)
         for (int i = 0; i < 40; ++i)
             wheel(cursor, 120);
         check(num("pixelScale") == 32, QStringLiteral("zoom tops out at 32x"));
-        QTest::mousePress(window, Qt::MiddleButton, Qt::NoModifier, mid);
-        QTest::mouseMove(window, mid + QPoint(300, 300));
-        QTest::mouseMove(window, mid + QPoint(2000, 2000));
-        QTest::mouseRelease(window, Qt::MiddleButton, Qt::NoModifier, mid + QPoint(2000, 2000));
-        QTest::qWait(30);
+        // Free pan: far past the edge into empty canvas, but 64 px stay in view.
+        // Pointer positions outside the window are not delivered, so a long
+        // pan is several drags that stay inside the canvas.
+        const auto drag = [&](QPoint by) {
+            const int steps = std::max(1, int(std::max(std::abs(by.x()), std::abs(by.y())) / 150));
+            const QPoint part = by / steps;
+            for (int i = 0; i < steps; ++i) {
+                QTest::mousePress(window, Qt::MiddleButton, Qt::NoModifier, mid);
+                QTest::mouseMove(window, mid + part / 2);
+                QTest::mouseMove(window, mid + part);
+                QTest::mouseRelease(window, Qt::MiddleButton, Qt::NoModifier, mid + part);
+                QTest::qWait(30);
+            }
+        };
+        // Back to a modest zoom so the image is smaller than the drag range.
+        for (int i = 0; i < 80 && num("pixelScale") > fit * 2; ++i)
+            wheel(cursor, -120);
+        drag(QPoint(3000, 3000));
+
         const QRectF r2 = canvas->property("imageRect").toRectF();
-        check(r2.x() <= 0.001 && r2.y() <= 0.001
-                  && r2.right() >= canvas->width() - 0.001
-                  && r2.bottom() >= canvas->height() - 0.001,
-              QStringLiteral("panning is clamped so no gap shows"));
+        check(r2.x() > 0 && r2.y() > 0,
+              QStringLiteral("the image can be dragged past its edge into empty canvas"));
+        check(std::abs(r2.x() - (canvas->width() - 64)) < 0.5
+                  && std::abs(r2.y() - (canvas->height() - 64)) < 0.5,
+              QStringLiteral("at least 64 px of the image stay in view (right/bottom)"));
+        drag(QPoint(-6000, -6000));
+        const QRectF r3 = canvas->property("imageRect").toRectF();
+        check(std::abs(r3.right() - 64) < 0.5 && std::abs(r3.bottom() - 64) < 0.5,
+              QStringLiteral("at least 64 px of the image stay in view (left/top)"));
+        // An empty-canvas click must not draw or crash.
+        const QImage beforeEmpty = document.renderedImage();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          windowPoint(canvas, canvas->width() - 10, canvas->height() - 10));
+        QTest::qWait(30);
+        check(document.renderedImage() == beforeEmpty,
+              QStringLiteral("a click on empty canvas draws nothing"));
+        // Zooming keeps the cursor point fixed, with no snap back.
+        const QPointF underEmpty = ipt(cursor.x(), cursor.y());
+        wheel(cursor, -120);
+        const QPointF afterOut = ipt(cursor.x(), cursor.y());
+        check(std::abs(afterOut.x() - underEmpty.x()) < 0.5
+                  && std::abs(afterOut.y() - underEmpty.y()) < 0.5,
+              QStringLiteral("zooming out keeps the point under the cursor"));
 
         for (int i = 0; i < 80; ++i)
             wheel(cursor, -120);
         check(num("pixelScale") == fit && canvas->property("fitMode").toBool(),
               QStringLiteral("wheel down stops at fit and re-enters fit mode"));
-        wheel(cursor, 120);
+        // Panning at fit leaves fit mode; Ctrl+0 returns.
+        drag(QPoint(30, 20));
+        check(!canvas->property("fitMode").toBool(),
+              QStringLiteral("panning at fit leaves fit mode"));
         pressKey(Qt::Key_0, Qt::ControlModifier);
         check(canvas->property("fitMode").toBool(), QStringLiteral("Ctrl+0 returns to fit"));
     }
