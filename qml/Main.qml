@@ -127,6 +127,11 @@ Window {
         onActivated: root.activeTool = "text"
     }
     Shortcut {
+        sequence: "Ctrl+0"
+        enabled: !root.settingsOpen
+        onActivated: canvas.fitToView()
+    }
+    Shortcut {
         sequence: "Escape"
         onActivated: {
             if (root.settingsOpen)

@@ -5,6 +5,8 @@ import QtQuick
 // drags an OCR region instead of drawing.
 Item {
     id: canvas
+    objectName: "canvas"
+    clip: true
 
     // "pen"/"highlight" draw, "shape" drags a shape, "blur" redacts, "text"
     // picks an OCR region, "" is view-only.
@@ -37,21 +39,90 @@ Item {
     readonly property size imageSize: document.imageSize
     readonly property bool hasImage: imageSize.width > 0 && imageSize.height > 0
 
-    // Image pixels per canvas item pixel. Fit the image into the canvas, but
-    // never enlarge it beyond 1:1: a 100x100 capture opens at its own size in
-    // the minimum window instead of being blown up.
-    readonly property real pixelScale: hasImage
+    // View state. At fit the image is centred and follows the window size;
+    // otherwise zoomScale (item px per image px) and the image point shown at
+    // the item centre (centerX/centerY) define the view. Panning and zooming
+    // only change this mapping: annotations are stored in image pixels and
+    // the saved image is always the full-resolution document.
+    property bool fitMode: true
+    property real zoomScale: 1
+    property real centerX: 0
+    property real centerY: 0
+
+    readonly property real maxScale: 32
+    // Fit the image into the canvas, but never enlarge it beyond 1:1: a
+    // 100x100 capture opens at its own size in the minimum window instead of
+    // being blown up. The zoom floor is the same scale.
+    readonly property real fitScale: hasImage && width > 0 && height > 0
         ? Math.min(1, Math.min(width / imageSize.width, height / imageSize.height))
         : 1
+    readonly property real minScale: fitScale
 
-    // Where the image sits inside this item (item coordinates).
+    // Item pixels per image pixel.
+    readonly property real pixelScale: fitMode
+        ? fitScale
+        : Math.max(minScale, Math.min(maxScale, zoomScale))
+
+    // Where the image sits inside this item (item coordinates). Larger than
+    // the item on an axis the image overflows.
     readonly property rect imageRect: {
         if (!hasImage)
             return Qt.rect(0, 0, 0, 0)
-        const w = imageSize.width * pixelScale
-        const h = imageSize.height * pixelScale
-        return Qt.rect(Math.round((width - w) / 2), Math.round((height - h) / 2),
-                       w, h)
+        const s = pixelScale
+        const w = imageSize.width * s
+        const h = imageSize.height * s
+        if (fitMode)
+            return Qt.rect(Math.round((width - w) / 2), Math.round((height - h) / 2), w, h)
+        return Qt.rect(axisOrigin(width, w, centerX * s),
+                       axisOrigin(height, h, centerY * s), w, h)
+    }
+
+    // Origin of the image along one axis: centred when it fits, otherwise
+    // clamped so no gap shows on a side the image overflows.
+    function axisOrigin(view, size, centre) {
+        if (size <= view)
+            return (view - size) / 2
+        return Math.min(0, Math.max(view - size, view / 2 - centre))
+    }
+
+    // Shows image point (ix, iy) at item position (px, py) at scale s,
+    // clamped, and stores the resulting view. Back at the fit scale it
+    // returns to fit mode so a window resize keeps following the window.
+    function setViewAt(s, ix, iy, px, py) {
+        if (!hasImage)
+            return
+        s = Math.max(minScale, Math.min(maxScale, s))
+        if (s <= fitScale * (1 + 1e-9)) {
+            fitMode = true
+            return
+        }
+        const ox = axisOrigin(width, imageSize.width * s, ix * s - px + width / 2)
+        const oy = axisOrigin(height, imageSize.height * s, iy * s - py + height / 2)
+        zoomScale = s
+        fitMode = false
+        centerX = (width / 2 - ox) / s
+        centerY = (height / 2 - oy) / s
+    }
+
+    // Zoom (item px per image px) with image point (cx, cy) at the centre.
+    function setView(scale, cx, cy) {
+        setViewAt(scale, cx, cy, width / 2, height / 2)
+    }
+
+    function zoomBy(factor, px, py) {
+        const p = imagePoint(px, py)
+        setViewAt(pixelScale * factor, p.x, p.y, px, py)
+    }
+
+    function panBy(dx, dy) {
+        const r = imageRect
+        const s = pixelScale
+        setViewAt(s, (width / 2 - (r.x + dx)) / s, (height / 2 - (r.y + dy)) / s,
+                  width / 2, height / 2)
+    }
+
+    function fitToView() {
+        fitMode = true
     }
 
     // Canvas item coordinates -> image pixel coordinates.
@@ -74,9 +145,14 @@ Item {
     }
 
     function clampToImage(x, y) {
+        // The visible part of the image: when zoomed it is cut by the item.
         const r = imageRect
-        return Qt.point(Math.max(r.x, Math.min(r.x + r.width, x)),
-                        Math.max(r.y, Math.min(r.y + r.height, y)))
+        const left = Math.max(r.x, 0)
+        const top = Math.max(r.y, 0)
+        const right = Math.min(r.x + r.width, width)
+        const bottom = Math.min(r.y + r.height, height)
+        return Qt.point(Math.max(left, Math.min(right, x)),
+                        Math.max(top, Math.min(bottom, y)))
     }
 
     // Drag bounds with the shape modifiers: Shift makes a square/circle or
@@ -119,7 +195,9 @@ Item {
         height: canvas.imageRect.height
         source: document.imageUrl
         fillMode: Image.Stretch
-        smooth: true
+        // Smooth when zoomed out, nearest-pixel above 100% to keep pixels sharp.
+        smooth: canvas.pixelScale < 1
+        mipmap: canvas.pixelScale < 1
         asynchronous: false
     }
 
@@ -141,6 +219,48 @@ Item {
                 border.width: 1
             }
         }
+    }
+
+    // The plain wheel zooms around the cursor; pixelDelta (touchpads) zooms
+    // proportionally, mouse notches use a fixed step.
+    WheelHandler {
+        acceptedModifiers: Qt.NoModifier
+        onWheel: event => {
+            const d = event.pixelDelta.y !== 0
+                ? Math.exp(event.pixelDelta.y * 0.004)
+                : Math.pow(1.2, event.angleDelta.y / 120)
+            if (d !== 1)
+                canvas.zoomBy(d, point.position.x, point.position.y)
+        }
+    }
+
+    // Left drag belongs to the tools, so the view pans with the middle button.
+    DragHandler {
+        id: panDrag
+        target: null
+        acceptedButtons: Qt.MiddleButton
+        property real lastX: 0
+        property real lastY: 0
+        onActiveChanged: { lastX = 0; lastY = 0 }
+        onTranslationChanged: {
+            if (!active || canvas.fitMode)
+                return
+            canvas.panBy(translation.x - lastX, translation.y - lastY)
+            lastX = translation.x
+            lastY = translation.y
+        }
+    }
+
+    // Double middle click always fits; a double left click only when no tool
+    // is active, since every tool uses the left button.
+    TapHandler {
+        acceptedButtons: Qt.MiddleButton
+        onDoubleTapped: canvas.fitToView()
+    }
+    TapHandler {
+        acceptedButtons: Qt.LeftButton
+        enabled: canvas.tool === ""
+        onDoubleTapped: canvas.fitToView()
     }
 
     // Freehand drawing: only active for the drawing tools, so it never

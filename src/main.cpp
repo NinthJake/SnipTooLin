@@ -52,6 +52,10 @@ struct Options
     QString scriptFile;
     QString ocrPanelRegion;
     bool dump = false;
+    double dumpZoom = 0; // item px per image px; 0 = fit
+    bool dumpCenterSet = false;
+    double dumpCenterX = 0;
+    double dumpCenterY = 0;
     bool captured = false;
     bool ocr = false;
     bool ocrBoxes = false;
@@ -84,6 +88,8 @@ void printUsage()
            "                on exit (snip-capture passes this)\n"
            "  --script FILE apply annotation operations from FILE before showing the image\n"
            "  --dump OUT    render the editor window offscreen to OUT and exit\n"
+           "  --zoom Z      with --dump: zoom factor (1 = 100%) instead of fit\n"
+           "  --center X,Y  with --dump: image point at the view centre (default: middle)\n"
            "  --settings    start with the settings dialog open (use with --dump)\n"
            "  --ocr         print the text tesseract finds in the image and exit\n"
            "  --ocr-region  OCR only this rectangle (X,Y,W,H in image pixels)\n"
@@ -120,6 +126,28 @@ bool parseOptions(const QStringList &args, Options *options)
             }
             options->dump = true;
             options->dumpFile = args.at(++i);
+        } else if (arg == QLatin1String("--zoom")) {
+            bool ok = false;
+            if (i + 1 < args.size())
+                options->dumpZoom = args.at(++i).toDouble(&ok);
+            if (!ok || options->dumpZoom <= 0) {
+                reportError(QStringLiteral("snip: --zoom needs a positive number"));
+                return false;
+            }
+        } else if (arg == QLatin1String("--center")) {
+            const QStringList parts = i + 1 < args.size()
+                ? args.at(++i).split(QLatin1Char(',')) : QStringList();
+            bool okX = false;
+            bool okY = false;
+            if (parts.size() == 2) {
+                options->dumpCenterX = parts.at(0).toDouble(&okX);
+                options->dumpCenterY = parts.at(1).toDouble(&okY);
+            }
+            if (!okX || !okY) {
+                reportError(QStringLiteral("snip: --center needs X,Y"));
+                return false;
+            }
+            options->dumpCenterSet = true;
         } else if (arg == QLatin1String("--script")) {
             if (i + 1 >= args.size()) {
                 reportError(QStringLiteral("snip: --script needs a file"));
@@ -188,6 +216,10 @@ bool parseOptions(const QStringList &args, Options *options)
             reportError(QStringLiteral("snip: unexpected argument ") + arg);
             return false;
         }
+    }
+    if ((options->dumpZoom > 0 || options->dumpCenterSet) && !options->dump) {
+        reportError(QStringLiteral("snip: --zoom and --center need --dump"));
+        return false;
     }
     if (options->dump && options->inputFile.isEmpty()) {
         reportError(QStringLiteral("snip: --dump needs an image file"));
@@ -790,6 +822,21 @@ int main(int argc, char *argv[])
     if (options.dump) {
         window->resize(1280, 800);
         window->show();
+        if (options.dumpZoom > 0 || options.dumpCenterSet) {
+            QObject *canvas = window->findChild<QObject *>(QStringLiteral("canvas"));
+            if (!canvas) {
+                qCritical("snip: canvas not found");
+                return 1;
+            }
+            const double zoom = options.dumpZoom > 0
+                ? options.dumpZoom : canvas->property("fitScale").toDouble();
+            const double cx = options.dumpCenterSet
+                ? options.dumpCenterX : image.width() / 2.0;
+            const double cy = options.dumpCenterSet
+                ? options.dumpCenterY : image.height() / 2.0;
+            QMetaObject::invokeMethod(canvas, "setView", Q_ARG(QVariant, zoom),
+                                      Q_ARG(QVariant, cx), Q_ARG(QVariant, cy));
+        }
 
         bool saved = false;
         int exitCode = 1;
